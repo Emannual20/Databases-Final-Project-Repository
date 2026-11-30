@@ -1,0 +1,27 @@
+# Built databases and analytical copies: the scripts are the deliverable
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.duckdb
+*.parquet
+
+# Downloaded source data (data/download.py fetches it again)
+data/raw/
+
+# Python and uv
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Secrets and local settings
+.env
+kaggle.json
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
