@@ -1,0 +1,39 @@
+# Backlog
+
+Owner: Person 8 (Product Owner) for priorities; Person 9 (process keeper) keeps the status current. Each item is at most half a day, has one owner and one acceptance line. Commits name the item, for example `T-14: ...`.
+
+Status values: `todo`, `doing`, `done`.
+
+| Item | Work package | Delivery | Owner | Accepted when | Due | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-01 | Schema v2: 10 tables with CHECKs and composite foreign keys | Data | Person 1 | `tests/test_schema.py` passes on an empty database | 30 Nov | done |
+| T-02 | Repository in the course layout, `.gitignore`, `pyproject.toml` | Surface | Person 9 | A fresh clone runs `uv sync` without errors; no `.db` or CSV in Git | 30 Nov | done |
+| T-03 | Schema v3: plants, machine types, products, supply links, technician coverage, quarantine | Data | Person 1 | 70 schema tests pass; a machine in a plant that does not host its type is rejected | 30 Nov | done, review open |
+| T-04 | `data/download.py` with SHA-256 checksums | Data | Person 2 | Downloads 5 CSVs and prints "checksum OK" for each | 30 Nov | done, review open |
+| T-05 | `ingest.py`: validate, quarantine, idempotent load of all 5 files | Data | Person 2 | Real data loads with 0 quarantined; a second run inserts 0 rows | 30 Nov | done, review open |
+| T-06 | `docs/data-contract.md` and the plant placement rule | Data | Person 3 | Every field has a type, rule and unit (or "unit not stated") | 30 Nov | done, review open |
+| T-07 | Clean and dirty test fixtures, `tests/test_pipeline.py` | Data | Person 3 | 12 bad rows quarantined with specific reasons; pipeline tests pass | 30 Nov | done, review open |
+| T-08 | `queries.sql` Q1–Q10 with bound parameters | Proof | Person 4 | Every query runs in the tests; Q1 puts Machining Centre 3 first on 31 Mar 2015 06:00 | 30 Nov | done, review open |
+| T-09 | `serve.py`: Datasette with every query as a form | Surface | Person 7 | Q1 runs from the browser with `as_of` and `plant` fields | 30 Nov | done, review open |
+| T-10 | Charter, story, team, requirements, case brief aligned with RICE & SHINE | Surface | Person 8 | All docs name the same plants, machines, persona and first query | 30 Nov | done, review open |
+| T-11 | Fill in names, the approval date and "why it matters to me" lines | Surface | Person 9 | No _(name)_ placeholder left in `team.md` and `story.md` | 2 Dec | todo |
+| T-12 | Baseline timing and plan of Q1 without extra index | Proof | Person 4 | Plan output and median of 5 runs in `docs/benchmarks/` | 3 Dec | todo |
+| T-13 | `alert_rule` seed rows (vibration baseline, error count) | Proof | Person 5 | Rules load with the schema; Q4 results justify each threshold | 3 Dec | todo |
+| T-14 | Trigger: legal work-order status transitions | Proof | Person 5 | `requested` → `closed` is refused; the legal path is accepted; tests added | 7 Dec | todo |
+| T-15 | Trigger: a reading that breaches an active rule opens an alert | Proof | Person 5 | Inserting a breaching reading creates exactly one open alert | 7 Dec | todo |
+| T-16 | Index proof for Q1 | Proof | Person 4 | `EXPLAIN QUERY PLAN` before/after plus timings in `docs/benchmarks/` | 8 Dec | todo |
+| T-17 | Injection demo: string-built query vs bound parameter | Proof | Person 6 | A test shows the naive version leaks rows and the bound version returns none | 8 Dec | todo |
+| T-18 | Work-order form (create and close a work order) | Surface | Person 7 | A Datasette writable canned query or a small app creates a work order with bound parameters | 8 Dec | todo |
+| T-19 | Evaluation: throughput with and without triggers, file size, timings | Proof | Person 6 | `docs/benchmarks/evaluation.md` with numbers and the machine they ran on | 10 Dec | todo |
+| T-20 | Monthly report: export to Parquet, DuckDB query, comparison with SQLite | Proof | Person 6 | Report runs from one command; timings recorded | 10 Dec | todo |
+| T-21 | `docs/report.md` (Projektbericht, five headings) | Surface | Person 9 | All five headings filled with links to evidence | 13 Dec | todo |
+| T-22 | `docs/demo-plan.md` and the 2-minute fallback video | Surface | Person 9 | Relay order, who answers what, video recorded | 10 Dec | todo |
+| T-23 | Peer review from another team | Surface | Person 9 | They rebuild from the README in three commands; findings fixed | 10 Dec | todo |
+
+## Revisions
+
+Dated changes to the plan. This list is the evidence that we followed or revised it.
+
+- **30 Nov 2026:** Scope changed from one selected machine to all 100 machines placed in RICE & SHINE's five plants. Reason: the case brief is about five plants, and one machine (8,761 readings) was too small for a meaningful index benchmark. Schema v3 adds the company tables. Sanjay's v2 tables and constraints are kept; his tests were changed only where v3 changed the `machine` table (plant and name columns, table count, version).
+- **30 Nov 2026:** The repository moved from per-person folders to the course layout (`schema.sql`, `ingest.py`, `queries.sql` in the root; `docs/`, `tests/`, `data/`). Who did what is shown by the commit history and [team.md](team.md).
+- **30 Nov 2026:** Demo moment fixed at 31 Mar 2015 06:00, when Q1 ranks Machining Centre 3 first the day before it fails.
