@@ -10,6 +10,8 @@ Owner: Person 6 (evaluation). First measurement, taken while building the pipeli
 | 2026-11-30 | Cloud Linux container | 3.13.18 / 3.53.1 | `PdM_errors.csv` | 3,919 | 0.05 | ~76,000 |
 | 2026-11-30 | Cloud Linux container | 3.13.18 / 3.53.1 | `PdM_maint.csv` | 3,286 | 0.04 | ~79,000 |
 | 2026-11-30 | Cloud Linux container | 3.13.18 / 3.53.1 | second run, all files | 0 new | ~10 | (all rows skipped) |
+| 2026-12-01 | Windows 11 laptop | 3.15.1 / 3.53.1 | `PdM_telemetry.csv` | 876,100 | 7.22 | 121,404 |
+| 2026-12-01 | Windows 11 laptop | 3.15.1 / 3.53.1 | second run, all files | 0 new | 6.31 | (all rows skipped) |
 
 **Result:** 0 rows quarantined, `PRAGMA integrity_check` = ok, `PRAGMA foreign_key_check` = no rows.
 
