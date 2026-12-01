@@ -1,6 +1,6 @@
 # MachineX database schema (v3)
 
-Owner: Person 1 (Schema architect & Pod A lead)
+Owner: P1 (Schema architect)
 Source of truth: [`schema.sql`](../schema.sql) | Diagram: [`er-diagram.md`](er-diagram.md) | Tests: [`tests/test_schema.py`](../tests/test_schema.py) | Case: [`case-brief.md`](case-brief.md)
 
 ## 1. Purpose and scope
@@ -12,6 +12,57 @@ errors, failures, maintenance) and *what the team did about it* (alerts, work or
 
 Version 3 added the RICE & SHINE company tables. Every machine now stands in exactly one plant,
 and a composite foreign key guarantees that a plant actually hosts that machine's type.
+
+## The schema in plain words
+
+**The idea.** RICE & SHINE has five plants and 100 monitored machines. The database keeps five kinds of facts
+apart, because each kind changes for a different reason and is filled in a different way:
+
+| Kind of fact | Tables | How it behaves |
+|---|---|---|
+| Company facts: who and where | `plant`, `machine_type`, `plant_machine_type`, `product_series`, `plant_supply` | Almost never change. Seeded when the database is built |
+| Things we point at | `machine`, `component`, `technician`, `technician_assignment`, `alert_rule` | Change rarely. Everything else refers to them |
+| What the machines did | `telemetry`, `error_event`, `failure_event`, `maintenance_event` | Loaded once from the CSV files. Never edited afterwards |
+| What people do about it | `alert`, `work_order` | Change status over time: that is their whole purpose |
+| What we refused | `quarantine` | Keeps every CSV row that failed validation, with the reason |
+
+**Why each table exists.**
+
+- `plant`: the five sites. Without it we cannot say where a machine stands or which plants a stop hurts.
+- `machine_type`: the four kinds of equipment (machining centre, test bench, hydraulic fixture, line station). Each is tied to the source codes `model1` to `model4`, so the CSV needs no translation.
+- `plant_machine_type`: which plant hosts which type. It is its own table because the relationship is many-to-many (a plant hosts several types, and a type stands in several plants). It is the rule behind "no machining centre in Lauingen".
+- `product_series`: what the company builds and where it is assembled, so a report can say which products a stop affects.
+- `plant_supply`: who delivers to whom. It answers "which plants run short if Warendorf stops?".
+- `machine`: the 100 machines. Each stands in exactly one plant and has a name that is unique within that plant.
+- `component`: the four component codes. Failures and repairs point here, so a typo such as `comp9` is rejected.
+- `technician` and `technician_assignment`: the staff, and which plants each one covers (many-to-many). A partial unique index allows at most one home plant per technician.
+- `alert_rule`: the thresholds, stored as data, so a planner can see and change them instead of hunting for a number in Python code.
+- `telemetry`: one reading per machine per hour. The full history is kept because the 7-day baseline cannot be computed from the latest reading alone. `UNIQUE (machine_id, ts)` makes re-loading safe.
+- `error_event`, `failure_event`, `maintenance_event`: what happened to a machine and when. Each has its own table because they are different facts with different codes.
+- `alert`: the record that a rule was breached, including the reason. At most one alert per machine and rule can be active at a time.
+- `work_order`: the maintenance job, from `requested` to `closed`, with the technician's note once it is done.
+- `quarantine`: bad rows are kept, not silently dropped, so the team can see what was rejected and why.
+
+**Composite foreign keys.** A normal foreign key says "this ID must exist over there". A composite foreign key says
+"this ID *and this machine* must exist together over there". There are four:
+
+| Table, columns | Points at | What it prevents |
+|---|---|---|
+| `machine (model, plant_id)` | `plant_machine_type (source_model, plant_id)` | A machine in a plant that does not host its type, e.g. a machining centre in Ahlen |
+| `alert (telemetry_id, machine_id)` | `telemetry (telemetry_id, machine_id)` | An alert that claims a reading from a different machine triggered it |
+| `work_order (alert_id, machine_id)` | `alert (alert_id, machine_id)` | A work order for machine 1 that points at machine 2's alert |
+| `maintenance_event (work_order_id, machine_id)` | `work_order (work_order_id, machine_id)` | A repair record linked to another machine's work order |
+
+Two details worth knowing. SQLite can only point at a pair that is unique in the parent table, which is why `telemetry`,
+`alert` and `work_order` each carry an extra `UNIQUE (<id>, machine_id)`. And when the nullable column is empty (an alert
+with no triggering reading, a work order raised from an operator report), there is nothing to compare, so the check is skipped.
+
+**Normalization in plain words.** Every fact is stored once and referenced by key. If each of the 100 machine rows carried
+the plant's name and headcount, renaming a plant would mean editing dozens of rows and risking disagreement between them.
+With a `plant` table it is one row. If error codes were columns (`error1`, `error2`, ...), a machine with a sixth kind of
+error would need a new column; as rows in `error_event` it needs only a new row. Many-to-many relationships get their own
+table, because a single column cannot hold a list. `alert.machine_id` and `work_order.machine_id` are kept on purpose
+even though they could be derived: the composite foreign keys need them to prove that linked records belong to the same machine.
 
 ## 2. Build and verify
 
@@ -244,7 +295,7 @@ Unique: `(source_file, line_no)`, so re-loading a bad file does not quarantine i
 ## 6. Normalization
 
 - **1NF:** every column holds one atomic value, and there are no repeating groups such as `error1, error2, error3` columns. Many errors means many `error_event` rows.
-- **2NF:** each table has a single-column surrogate key, so no attribute depends on only part of a key. The natural keys (e.g. `(machine_id, ts)`) are enforced as `UNIQUE`.
+- **2NF:** a table whose key is a single column cannot have a partial-key problem. The three junction tables (`plant_machine_type`, `technician_assignment`, `plant_supply`) have composite keys, and every other column in them (`is_home_plant`, `goods`) describes the whole pair, not one half of it. `component` and `product_series` use a text code as key and have the same property. The natural keys of the history tables (e.g. `(machine_id, ts)`) are enforced as `UNIQUE`.
 - **3NF:** non-key columns depend only on the key. Machine details live only in `machine`; plant facts only in `plant`; machine-type names only in `machine_type`; component details only in `component`; rule thresholds only in `alert_rule`; technician details only in `technician`. Facts are stored once and referenced by key.
 - **Many-to-many relationships get their own table:** a plant hosts several machine types and a type stands in several plants (`plant_machine_type`); a technician covers several plants (`technician_assignment`); plants supply each other (`plant_supply`).
 - **Separation of concerns:** telemetry, errors, failures, maintenance, alerts and work orders are different facts with different lifecycles, so they are separate tables rather than one wide table.
@@ -303,3 +354,5 @@ A sixth plant or a new machine type means inserting rows into `plant`, `machine_
 3. **How does the schema make re-loading safe?** `UNIQUE (machine_id, ts)` plus `ON CONFLICT DO NOTHING`.
 4. **Why are transitions not in your schema?** `CHECK` sees only the new row. Transitions need the old and new status, which is trigger territory (Person 5).
 5. **What is the SQLite foreign-key gotcha?** Enforcement is off per connection until `PRAGMA foreign_keys = ON`.
+6. **What is a composite foreign key, and why are there four?** It links on two columns at once, one of them `machine_id`. Each link then provably stays within one machine (or, for `machine`, within a plant that hosts its type). The four are listed in "The schema in plain words".
+7. **Why 17 tables for this project?** Five hold company facts that the case brief describes (plants, machine types, products, supply), five are reference tables, four hold the loaded history, two hold the workflow, and one keeps rejected rows. Each answers a question in the case: where is a machine, which plants does a stop hurt, who can take the job, what did we reject.
