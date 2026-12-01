@@ -344,10 +344,11 @@ def main(argv=None) -> int:
         for name, table, fields, parse, sql in jobs:
             report.append((name, load_file(conn, args.raw / name, table, sql, parse, fields)))
 
-        print(f"\n{'file':<20}{'rows read':>11}{'inserted':>11}{'quarantined':>13}{'seconds':>10}{'rows/s':>11}")
+        print(f"\n{'file':<20}{'rows read':>11}{'inserted':>11}{'skipped':>10}{'quarantined':>13}{'seconds':>10}{'rows/s':>11}")
         for name, s in report:
             rate = s["read"] / s["seconds"] if s["seconds"] > 0 else 0
-            print(f"{name:<20}{s['read']:>11,}{s['inserted']:>11,}{s['quarantined_new']:>13,}"
+            skipped = s["read"] - s["inserted"] - s["quarantined_new"]  # already in the database (or already quarantined)
+            print(f"{name:<20}{s['read']:>11,}{s['inserted']:>11,}{skipped:>10,}{s['quarantined_new']:>13,}"
                   f"{s['seconds']:>10.2f}{rate:>11,.0f}")
         total_q = conn.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0]
         print(f"\nRows in quarantine (all runs): {total_q}. Rows already present were skipped, "
