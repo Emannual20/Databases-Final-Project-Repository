@@ -1,11 +1,20 @@
 -- =====================================================================
--- MachineX | schema.sql | version 2
+-- MachineX | schema.sql | version 3
 -- Owner: Person 1 (Schema architect & Pod A lead)
+-- Case company: RICE & SHINE (five plants, see docs/case-brief.md)
 --
--- Tables (10):
---   Reference ......... machine, component, technician, alert_rule
+-- Tables (17):
+--   Company ........... plant, machine_type, plant_machine_type,
+--                       product_series, plant_supply
+--   Reference ......... machine, component, technician,
+--                       technician_assignment, alert_rule
 --   Source history .... telemetry, error_event, failure_event, maintenance_event
 --   Workflow .......... alert, work_order
+--   Data quality ...... quarantine
+--
+-- v3 (RICE & SHINE): every machine now stands in one of the five plants
+-- and has a machine type. The company facts from the case brief are
+-- seeded at the end of the COMPANY section, like the component list.
 --
 -- Build a fresh database from this file:
 --     sqlite3 machinex.db ".read schema.sql"
@@ -22,18 +31,134 @@
 PRAGMA foreign_keys = ON;
 
 -- =====================================================================
+-- COMPANY TABLES (RICE & SHINE facts from docs/case-brief.md)
+-- =====================================================================
+
+-- plant: the five RICE & SHINE sites. Four are in NRW, one in Bavaria.
+CREATE TABLE plant (
+    plant_id     INTEGER PRIMARY KEY,              -- 1..5 as numbered in the case brief
+    city         TEXT    NOT NULL UNIQUE
+                 CHECK (length(trim(city)) > 0),
+    state        TEXT    NOT NULL
+                 CHECK (state IN ('NRW', 'Bavaria')),
+    role         TEXT    NOT NULL
+                 CHECK (length(trim(role)) > 0),
+    employees    INTEGER NOT NULL
+                 CHECK (typeof(employees) = 'integer' AND employees > 0),
+    site_area_m2 INTEGER NOT NULL
+                 CHECK (typeof(site_area_m2) = 'integer' AND site_area_m2 > 0)
+);
+
+-- machine_type: the kinds of production equipment MachineX monitors.
+-- source_model links each type to the dataset's model code (model1..model4).
+CREATE TABLE machine_type (
+    machine_type_id INTEGER PRIMARY KEY,
+    source_model    TEXT    NOT NULL UNIQUE
+                    CHECK (length(trim(source_model)) > 0),
+    name            TEXT    NOT NULL UNIQUE
+                    CHECK (length(trim(name)) > 0),
+    short_name      TEXT    NOT NULL UNIQUE        -- used to name machines, e.g. 'Machining Centre 3'
+                    CHECK (length(trim(short_name)) > 0),
+    description     TEXT
+);
+
+-- plant_machine_type: which plant hosts which machine type (n:m).
+-- machine has a composite FK to this table, so a CNC machining centre
+-- can only be registered at a plant that actually machines parts.
+CREATE TABLE plant_machine_type (
+    source_model TEXT    NOT NULL
+                 REFERENCES machine_type (source_model) ON DELETE RESTRICT,
+    plant_id     INTEGER NOT NULL
+                 REFERENCES plant (plant_id) ON DELETE RESTRICT,
+    PRIMARY KEY (source_model, plant_id)
+);
+
+-- product_series: what RICE & SHINE builds and where it is assembled.
+-- product_line is RICE or GRAIN; NULL for the spare-parts line.
+CREATE TABLE product_series (
+    series_code       TEXT    PRIMARY KEY
+                      CHECK (length(trim(series_code)) > 0),
+    category          TEXT    NOT NULL
+                      CHECK (length(trim(category)) > 0),
+    product_line      TEXT
+                      CHECK (product_line IS NULL OR product_line IN ('RICE', 'GRAIN')),
+    example_models    TEXT,
+    assembly_plant_id INTEGER NOT NULL
+                      REFERENCES plant (plant_id) ON DELETE RESTRICT,
+    annual_capacity   INTEGER                      -- NULL where the case brief states none
+                      CHECK (annual_capacity IS NULL OR
+                             (typeof(annual_capacity) = 'integer' AND annual_capacity > 0))
+);
+
+-- plant_supply: goods that flow from one plant to another (n:m on plant).
+-- Answers "which plants does a stop in Warendorf affect?"
+CREATE TABLE plant_supply (
+    supplier_plant_id INTEGER NOT NULL
+                      REFERENCES plant (plant_id) ON DELETE RESTRICT,
+    receiver_plant_id INTEGER NOT NULL
+                      REFERENCES plant (plant_id) ON DELETE RESTRICT,
+    goods             TEXT    NOT NULL
+                      CHECK (length(trim(goods)) > 0),
+    PRIMARY KEY (supplier_plant_id, receiver_plant_id),
+    CHECK (supplier_plant_id <> receiver_plant_id)
+);
+
+-- Company facts (docs/case-brief.md). Fictional case data.
+INSERT INTO plant (plant_id, city, state, role, employees, site_area_m2) VALUES
+    (1, 'Ahlen',     'NRW',     'Headquarters, RS-T transplanter final assembly, R&D, sales', 62, 9500),
+    (2, 'Warendorf', 'NRW',     'Gearbox and drivetrain machining, seed-metering components', 28, 5800),
+    (3, 'Beckum',    'NRW',     'RS-D grain drill assembly and testing',                      34, 7200),
+    (4, 'Soest',     'NRW',     'RS-C headers, harvest attachments, RS-H8 combine assembly',  30, 6400),
+    (5, 'Lauingen',  'Bavaria', 'Southern fit-out of drills and headers, spare-parts depot',  18, 4100);
+
+INSERT INTO machine_type (machine_type_id, source_model, name, short_name, description) VALUES
+    (1, 'model1', 'CNC machining centre',       'Machining Centre', 'Machines gearbox housings and drivetrain parts'),
+    (2, 'model2', 'Test bench',                 'Test Bench',       'Function test of gearboxes, grain drills, headers and transplanters'),
+    (3, 'model3', 'Hydraulic assembly fixture', 'Hydraulic Fixture','Holds and presses assemblies on the final assembly lines'),
+    (4, 'model4', 'Assembly-line station',      'Line Station',     'Conveyor and cylinder station on an assembly line');
+
+INSERT INTO plant_machine_type (source_model, plant_id) VALUES
+    ('model1', 2),
+    ('model2', 1), ('model2', 2), ('model2', 3), ('model2', 4),
+    ('model3', 1), ('model3', 3), ('model3', 4),
+    ('model4', 1), ('model4', 3), ('model4', 4), ('model4', 5);
+
+INSERT INTO product_series (series_code, category, product_line, example_models, assembly_plant_id, annual_capacity) VALUES
+    ('RS-T',  'Ride-on rice transplanter',          'RICE',  'RS-T6, RS-T8',                           1, 350),
+    ('RS-H',  'Tracked rice combine harvester',     'RICE',  'RS-H8',                                  4, NULL),
+    ('RS-D',  'Pneumatic grain drill',              'GRAIN', 'RS-D300, RS-D450',                       3, 300),
+    ('RS-C',  'Combine header',                     'GRAIN', 'RS-C600',                                4, 250),
+    ('PARTS', 'Drivetrain and metering components', NULL,    'Gearbox series A, seed-metering modules', 2, NULL);
+
+INSERT INTO plant_supply (supplier_plant_id, receiver_plant_id, goods) VALUES
+    (2, 1, 'Gearboxes and drivetrain parts for RS-T transplanters'),
+    (2, 3, 'Seed-metering components for RS-D grain drills'),
+    (2, 4, 'Gearboxes and drivetrain parts for headers and the RS-H8'),
+    (3, 5, 'RS-D grain drills for southern fit-out'),
+    (4, 5, 'RS-C headers for southern fit-out');
+
+-- =====================================================================
 -- REFERENCE TABLES
 -- =====================================================================
 
--- machine: one row per physical machine. Only ONE row is loaded in this
--- project, but machine_id is the key every other table points to, so
--- adding machines later means inserting rows, not redesigning.
+-- machine: one row per monitored machine in a RICE & SHINE plant.
+-- All 100 machines from the source data are loaded; ingest.py places
+-- each one in a plant that hosts its machine type (docs/data-contract.md).
 CREATE TABLE machine (
-    machine_id  INTEGER PRIMARY KEY,               -- same ID as source "machineID"
-    model       TEXT    NOT NULL
-                CHECK (length(trim(model)) > 0),   -- source values: model1..model4
-    age_years   INTEGER NOT NULL
-                CHECK (typeof(age_years) = 'integer' AND age_years >= 0)
+    machine_id   INTEGER PRIMARY KEY,              -- same ID as source "machineID"
+    model        TEXT    NOT NULL                  -- source values: model1..model4
+                 CHECK (length(trim(model)) > 0)
+                 REFERENCES machine_type (source_model) ON DELETE RESTRICT,
+    age_years    INTEGER NOT NULL
+                 CHECK (typeof(age_years) = 'integer' AND age_years >= 0),
+    plant_id     INTEGER NOT NULL
+                 REFERENCES plant (plant_id) ON DELETE RESTRICT,
+    machine_name TEXT    NOT NULL                  -- e.g. 'Machining Centre 3'
+                 CHECK (length(trim(machine_name)) > 0),
+    UNIQUE (plant_id, machine_name),
+    -- The machine's type must be hosted at its plant.
+    FOREIGN KEY (model, plant_id)
+        REFERENCES plant_machine_type (source_model, plant_id) ON DELETE RESTRICT
 );
 
 -- component: lookup of the machine's components (source: comp1..comp4).
@@ -50,14 +175,32 @@ INSERT INTO component (component_code, description) VALUES
     ('comp3', 'Component 3'),
     ('comp4', 'Component 4');
 
--- technician: people who carry out work orders (generated demo data).
+-- technician: people who carry out work orders (fictional demo data, seed.sql).
 CREATE TABLE technician (
     technician_id INTEGER PRIMARY KEY,
     full_name     TEXT    NOT NULL
                   CHECK (length(trim(full_name)) > 0),
+    specialty     TEXT,                            -- e.g. 'Mechanical', 'Hydraulics'
     is_active     INTEGER NOT NULL DEFAULT 1
                   CHECK (is_active IN (0, 1))
 );
+
+-- technician_assignment: which plants a technician covers (n:m).
+-- NRW specialists cover several plants; each technician has at most
+-- one home plant (partial unique index below).
+CREATE TABLE technician_assignment (
+    technician_id INTEGER NOT NULL
+                  REFERENCES technician (technician_id) ON DELETE RESTRICT,
+    plant_id      INTEGER NOT NULL
+                  REFERENCES plant (plant_id) ON DELETE RESTRICT,
+    is_home_plant INTEGER NOT NULL DEFAULT 0
+                  CHECK (is_home_plant IN (0, 1)),
+    PRIMARY KEY (technician_id, plant_id)
+);
+
+CREATE UNIQUE INDEX ux_technician_one_home_plant
+    ON technician_assignment (technician_id)
+    WHERE is_home_plant = 1;
 
 -- alert_rule: thresholds stored AS DATA, not hard-coded in Python.
 --   rule_type 'absolute_threshold' : compare a reading to threshold
@@ -256,4 +399,23 @@ CREATE TABLE maintenance_event (
         REFERENCES work_order (work_order_id, machine_id) ON DELETE RESTRICT
 );
 
-PRAGMA user_version = 2;
+-- =====================================================================
+-- DATA QUALITY
+-- =====================================================================
+
+-- quarantine: CSV rows that failed validation in ingest.py. They are kept
+-- (not silently dropped) so the team can see what was rejected and why.
+-- UNIQUE (source_file, line_no) keeps re-loading idempotent here too.
+CREATE TABLE quarantine (
+    quarantine_id INTEGER PRIMARY KEY,
+    source_file   TEXT    NOT NULL
+                  CHECK (length(trim(source_file)) > 0),
+    line_no       INTEGER NOT NULL
+                  CHECK (typeof(line_no) = 'integer' AND line_no >= 1),
+    raw_line      TEXT    NOT NULL,
+    reason        TEXT    NOT NULL
+                  CHECK (length(trim(reason)) > 0),
+    UNIQUE (source_file, line_no)
+);
+
+PRAGMA user_version = 3;

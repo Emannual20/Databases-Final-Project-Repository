@@ -1,6 +1,6 @@
-# MachineX ER diagram (schema v2)
+# MachineX ER diagram (schema v3, RICE & SHINE)
 
-Owner: Person 1 (Schema architect). Source of truth: [`schema.sql`](../schema.sql).
+Owner: Person 1 (Schema architect). Source of truth: [`schema.sql`](../schema.sql). Details: [`schema.md`](schema.md).
 
 GitHub draws the diagram below automatically. In VS Code, install the
 "Markdown Preview Mermaid Support" extension and press `Ctrl+Shift+V`, or paste the
@@ -12,6 +12,16 @@ So `machine ||--o{ telemetry` reads "one machine has zero or many telemetry read
 
 ```mermaid
 erDiagram
+    plant ||--o{ machine : "houses"
+    plant ||--o{ plant_machine_type : "hosts"
+    machine_type ||--o{ plant_machine_type : "is hosted at"
+    plant_machine_type ||--o{ machine : "allows"
+    machine_type ||--o{ machine : "classifies"
+    plant ||--o{ product_series : "assembles"
+    plant ||--o{ plant_supply : "supplies"
+    plant ||--o{ plant_supply : "receives"
+    plant ||--o{ technician_assignment : "is covered by"
+    technician ||--o{ technician_assignment : "covers"
     machine ||--o{ telemetry : "has readings"
     machine ||--o{ error_event : "logs errors"
     machine ||--o{ failure_event : "suffers failures"
@@ -26,10 +36,56 @@ erDiagram
     technician |o--o{ work_order : "is assigned"
     work_order |o--o{ maintenance_event : "may produce"
 
+    plant {
+        INTEGER plant_id PK
+        TEXT city UK
+        TEXT state
+        TEXT role
+        INTEGER employees
+        INTEGER site_area_m2
+    }
+    machine_type {
+        INTEGER machine_type_id PK
+        TEXT source_model UK
+        TEXT name UK
+        TEXT short_name UK
+        TEXT description
+    }
+    plant_machine_type {
+        TEXT source_model PK, FK
+        INTEGER plant_id PK, FK
+    }
+    product_series {
+        TEXT series_code PK
+        TEXT category
+        TEXT product_line
+        TEXT example_models
+        INTEGER assembly_plant_id FK
+        INTEGER annual_capacity
+    }
+    plant_supply {
+        INTEGER supplier_plant_id PK, FK
+        INTEGER receiver_plant_id PK, FK
+        TEXT goods
+    }
+    technician_assignment {
+        INTEGER technician_id PK, FK
+        INTEGER plant_id PK, FK
+        INTEGER is_home_plant
+    }
+    quarantine {
+        INTEGER quarantine_id PK
+        TEXT source_file UK
+        INTEGER line_no UK
+        TEXT raw_line
+        TEXT reason
+    }
     machine {
         INTEGER machine_id PK
-        TEXT model
+        TEXT model FK
         INTEGER age_years
+        INTEGER plant_id FK
+        TEXT machine_name
     }
     component {
         TEXT component_code PK
@@ -38,6 +94,7 @@ erDiagram
     technician {
         INTEGER technician_id PK
         TEXT full_name
+        TEXT specialty
         INTEGER is_active
     }
     alert_rule {
@@ -116,6 +173,11 @@ erDiagram
   keys that make re-loading the same CSV safe.
 - The links from `alert` to `telemetry`, from `work_order` to `alert`, and from
   `maintenance_event` to `work_order` are **composite foreign keys** that include `machine_id`.
-  This guarantees a work order can never point at another machine's alert. See `docs/schema.md`.
-- Only **one machine row** is loaded in this version. The diagram shows the structure that
-  makes more machines possible later; no multi-machine feature is built.
+  This guarantees a work order can never point at another machine's alert. See [`schema.md`](schema.md).
+- `machine (model, plant_id)` is also a **composite foreign key** to `plant_machine_type`: a
+  machine can only stand in a plant that hosts its machine type.
+- `technician_assignment` allows at most **one home plant** per technician (partial unique index).
+- `quarantine` stands alone on purpose: it holds rejected CSV rows, which by definition do not
+  point at valid records. `(source_file, line_no)` is unique.
+- All **100 machines** from the source data are loaded, spread over the five plants
+  (Ahlen 25, Warendorf 20, Beckum 24, Soest 23, Lauingen 8).

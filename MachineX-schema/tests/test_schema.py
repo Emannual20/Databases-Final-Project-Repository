@@ -24,10 +24,12 @@ def fresh_db(foreign_keys=True):
     return conn
 
 
-def add_machine(conn, machine_id=1):
+def add_machine(conn, machine_id=1, model="model3", plant_id=1):
+    """A hydraulic fixture (model3) in Plant 1 Ahlen unless told otherwise."""
     conn.execute(
-        "INSERT INTO machine (machine_id, model, age_years) VALUES (?, 'model3', 18)",
-        (machine_id,),
+        "INSERT INTO machine (machine_id, model, age_years, plant_id, machine_name) "
+        "VALUES (?, ?, 18, ?, ?)",
+        (machine_id, model, plant_id, f"Test Machine {machine_id}"),
     )
 
 
@@ -80,18 +82,20 @@ def add_work_order(conn, machine_id=1, **over):
 
 class SchemaBuildTests(unittest.TestCase):
     def test_builds_from_empty_database(self):
-        """schema.sql creates all 10 tables in an empty database"""
+        """schema.sql creates all 17 tables in an empty database"""
         conn = fresh_db()
         tables = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-        self.assertEqual(tables, {"machine", "component", "technician", "alert_rule", "telemetry",
+        self.assertEqual(tables, {"plant", "machine_type", "plant_machine_type", "product_series",
+                                  "plant_supply", "machine", "component", "technician",
+                                  "technician_assignment", "alert_rule", "telemetry",
                                   "error_event", "failure_event", "maintenance_event",
-                                  "alert", "work_order"})
+                                  "alert", "work_order", "quarantine"})
 
     def test_schema_version_recorded(self):
-        """schema version is stored in the database (user_version = 2)"""
+        """schema version is stored in the database (user_version = 3)"""
         conn = fresh_db()
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 3)
 
 
 class TelemetryTests(unittest.TestCase):
@@ -131,7 +135,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM telemetry").fetchone()[0], 1)
 
     def test_same_timestamp_allowed_for_a_different_machine(self):
-        """uniqueness is per machine: expansion-ready (tested in memory only)"""
+        """uniqueness is per machine: two machines may report at the same hour"""
         conn = fresh_db()
         add_machine(conn, 1)
         add_machine(conn, 2)
@@ -232,7 +236,8 @@ class MachineTests(unittest.TestCase):
         """CHECK: machine age cannot be negative"""
         conn = fresh_db()
         with self.assertRaises(sqlite3.IntegrityError):
-            conn.execute("INSERT INTO machine VALUES (1, 'model3', -5)")
+            conn.execute("INSERT INTO machine (machine_id, model, age_years, plant_id, machine_name) "
+                         "VALUES (1, 'model3', -5, 1, 'Hydraulic Fixture 1')")
 
 
 class ComponentFailureMaintenanceTests(unittest.TestCase):
@@ -459,6 +464,116 @@ class WorkOrderTests(unittest.TestCase):
         add_work_order(self.conn, request_source="alert", alert_id=self.alert_id)
         with self.assertRaises(sqlite3.IntegrityError):
             self.conn.execute("DELETE FROM alert WHERE alert_id=?", (self.alert_id,))
+
+
+class RiceAndShineCompanyTests(unittest.TestCase):
+    """v3: the RICE & SHINE company facts and the rules that tie machines to plants."""
+
+    def setUp(self):
+        self.conn = fresh_db()
+
+    def count(self, table):
+        return self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    def test_company_facts_are_seeded(self):
+        """the five plants, four machine types and five product series exist after the build"""
+        self.assertEqual(self.count("plant"), 5)
+        self.assertEqual(self.count("machine_type"), 4)
+        self.assertEqual(self.count("product_series"), 5)
+        self.assertEqual(self.count("plant_supply"), 5)
+        cities = [r[0] for r in self.conn.execute("SELECT city FROM plant ORDER BY plant_id")]
+        self.assertEqual(cities, ["Ahlen", "Warendorf", "Beckum", "Soest", "Lauingen"])
+
+    def test_only_lauingen_is_outside_nrw(self):
+        """four plants in NRW, one in Bavaria, as in the case brief"""
+        rows = self.conn.execute("SELECT city FROM plant WHERE state <> 'NRW'").fetchall()
+        self.assertEqual(rows, [("Lauingen",)])
+
+    def test_warendorf_supplies_three_plants(self):
+        """plant_supply: a stop in Warendorf affects Ahlen, Beckum and Soest"""
+        rows = self.conn.execute(
+            "SELECT p.city FROM plant_supply s JOIN plant p ON p.plant_id = s.receiver_plant_id "
+            "WHERE s.supplier_plant_id = 2 ORDER BY p.plant_id").fetchall()
+        self.assertEqual([r[0] for r in rows], ["Ahlen", "Beckum", "Soest"])
+
+    def test_machine_must_stand_in_a_plant_that_hosts_its_type(self):
+        """composite FK: a CNC machining centre (model1) cannot be registered in Lauingen"""
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            add_machine(self.conn, 1, model="model1", plant_id=5)
+        self.assertIn("FOREIGN KEY", str(ctx.exception))
+
+    def test_machine_in_hosting_plant_accepted(self):
+        """a CNC machining centre (model1) in Warendorf is accepted"""
+        add_machine(self.conn, 1, model="model1", plant_id=2)
+        self.assertEqual(self.count("machine"), 1)
+
+    def test_unknown_machine_type_rejected(self):
+        """FK: a model code that is not a known machine type is rejected"""
+        with self.assertRaises(sqlite3.IntegrityError):
+            add_machine(self.conn, 1, model="model9", plant_id=1)
+
+    def test_unknown_plant_rejected(self):
+        """FK: a machine in plant 6 (which does not exist) is rejected"""
+        with self.assertRaises(sqlite3.IntegrityError):
+            add_machine(self.conn, 1, plant_id=6)
+
+    def test_machine_names_unique_per_plant(self):
+        """UNIQUE (plant_id, machine_name): no two 'Machining Centre 3' in Warendorf"""
+        sql = ("INSERT INTO machine (machine_id, model, age_years, plant_id, machine_name) "
+               "VALUES (?, 'model1', 5, 2, 'Machining Centre 3')")
+        self.conn.execute(sql, (1,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(sql, (2,))
+
+    def test_plant_cannot_supply_itself(self):
+        """CHECK: a supply link from a plant to itself is rejected"""
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO plant_supply VALUES (1, 1, 'nothing')")
+
+    def test_product_line_must_be_rice_or_grain(self):
+        """CHECK: product_line accepts only RICE, GRAIN or NULL (spare parts)"""
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO product_series (series_code, category, product_line, "
+                              "assembly_plant_id) VALUES ('RS-X', 'Test', 'CORN', 1)")
+
+    def test_cannot_delete_plant_with_machines(self):
+        """ON DELETE RESTRICT: a plant with machines cannot be deleted"""
+        add_machine(self.conn, 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("DELETE FROM plant WHERE plant_id = 1")
+
+    def test_technician_has_at_most_one_home_plant(self):
+        """partial unique index: a technician cannot have two home plants"""
+        tech = add_technician(self.conn, "Stefan")
+        self.conn.execute("INSERT INTO technician_assignment VALUES (?, 2, 1)", (tech,))
+        self.conn.execute("INSERT INTO technician_assignment VALUES (?, 3, 0)", (tech,))  # covers Beckum too
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO technician_assignment VALUES (?, 1, 1)", (tech,))
+
+    def test_assignment_needs_existing_plant(self):
+        """FK: a technician cannot be assigned to a plant that does not exist"""
+        tech = add_technician(self.conn)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO technician_assignment VALUES (?, 9, 0)", (tech,))
+
+
+class QuarantineTests(unittest.TestCase):
+    def test_same_bad_line_quarantined_once(self):
+        """UNIQUE (source_file, line_no) + ON CONFLICT DO NOTHING: re-loading keeps one copy"""
+        conn = fresh_db()
+        sql = ("INSERT INTO quarantine (source_file, line_no, raw_line, reason) "
+               "VALUES ('PdM_telemetry.csv', 7, 'x,y', 'bad number') "
+               "ON CONFLICT (source_file, line_no) DO NOTHING")
+        conn.execute(sql)
+        conn.execute(sql)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0], 1)
+
+    def test_quarantine_needs_a_reason(self):
+        """CHECK: a quarantined row must say why it was rejected"""
+        conn = fresh_db()
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO quarantine (source_file, line_no, raw_line, reason) "
+                         "VALUES ('PdM_errors.csv', 3, 'x', '  ')")
 
 
 class ForeignKeyGotchaDemo(unittest.TestCase):
