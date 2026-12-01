@@ -25,3 +25,19 @@ What an AI tool produced, what was wrong with it, what we changed, and the evide
   3. `ingest.py` left the database connection open when it stopped on a missing file or a bad header (a `ResourceWarning` in the tests). Fixed with `try` / `finally`.
 - **What the team still has to check:** the placement rule and the four machine types (Person 3), the v3 tables and their constraints (Person 1), the loader (Person 2), and the queries (Person 4). The names of technicians and actors are invented for the case.
 - **Evidence:** 90 tests pass (`uv run python -m unittest discover -s tests`). The real data (876,100 telemetry rows) loads with 0 rows quarantined, and a second run inserts 0 rows. The dirty fixture puts exactly 12 rows in quarantine, each with a specific reason.
+
+### 2026-12-01 · Myo Min Lin · T-04, T-25 ingestion review (DRAFT: Myo Min Lin to confirm in his own words)
+
+- **Asked:** Codex to review the ingestion branch.
+- **It produced:** a review asking to filter the data to one selected machine.
+- **What was wrong:** it reviewed against the old single-machine PDF; the team's scope is 100 machines in five plants (Revisions in docs/backlog.md, 30 Nov).
+- **What we changed:** kept all 100 machines; removed the raw CSVs from Git instead.
+- **Evidence:** a second run inserts 0 rows (docs/benchmarks/ingest-baseline.md); 90 tests pass.
+
+### 2026-12-01 · Rayan · T-04 skipped column and ingestion docs (made with Claude Code)
+
+- **Asked:** Claude Code to add a "skipped" column to the ingest summary and to document the Kaggle verification and the two-run evidence.
+- **It produced:** a change to the 5-line summary block in ingest.py (one line added, 6 lines now), plus the doc edits in ingest-baseline.md, data-contract.md, team.md and this log.
+- **What was checked:** only the summary block changed; on the dirty fixture the telemetry line shows 1 skipped (the planted duplicate) and 6 quarantined, 12 quarantined in total.
+- **Evidence:** 90 tests pass; on the real data the second run shows 0 inserted and every row skipped.
+- **To review:** Myo Min Lin (owner of ingest.py) checks the change in the pull request.
