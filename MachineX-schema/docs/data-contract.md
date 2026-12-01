@@ -12,6 +12,7 @@ This page says what a valid source row looks like, where the data comes from, an
 | Nature | Public, **simulated** data: 100 machines, hourly telemetry for 2015, plus error, failure and maintenance logs |
 | Fetched by | `data/download.py`, from a public GitHub mirror, into `data/raw/` (not committed) |
 | Integrity | SHA-256 checksum per file, recorded in `data/download.py` on 2026-11-30 |
+| Verified copy | The Kaggle copy ("Microsoft Azure Predictive Maintenance") matches all five SHA-256 checksums in `data/download.py` (checked 1 Dec 2026 by Myo Min Lin; checksums matched again on a second laptop the same day) |
 | Story mapping | The 100 machines are read as production equipment in RICE & SHINE's five plants (section 4). Company facts come from [case-brief.md](case-brief.md) and are fictional |
 
 ## 2. Files and fields

@@ -11,7 +11,7 @@ Known GitHub collaborators so far: @Emannual20, @isa-babayev-ibabayev, @jmanuel0
 | # | Role | Pod | Name | Owns | The fair question for this role |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Schema architect, **Pod A lead** | A, data | Sanjay | `schema.sql`, `tests/test_schema.py`, `docs/schema.md`, `docs/er-diagram.md` | Which constraint would you add first, and what bad row does it stop? |
-| 2 | Ingestion engineer | A, data | _(name)_ | `data/download.py`, `ingest.py` | Run the loader twice. What guarantees no duplicates? |
+| 2 | Ingestion engineer | A, data | Myo Min Lin | `data/download.py`, `ingest.py` | Run the loader twice. What guarantees no duplicates? |
 | 3 | Data contract and fixtures | A, data | _(name)_ | `docs/data-contract.md`, `tests/fixtures/`, the quarantine rules | What happens to a malformed row, and where does it go? |
 | 4 | Query and performance owner, **Pod B lead** | B, proof | _(name)_ | `queries.sql`, the index proof, `docs/benchmarks/` | Show the plan. What did the index change? |
 | 5 | Integrity and automation owner | B, proof | _(name)_ | `alert_rule` seed data, the alert trigger, the work-order transition trigger | Show it rejecting bad data. Why in the database and not in Python? |
@@ -37,3 +37,4 @@ What each member built, tested, reviewed, debugged or presented. A teammate conf
 | --- | --- | --- | --- |
 | before 30 Nov | Sanjay | Schema v2: 10 tables, CHECKs, composite foreign keys, 55 tests, schema documentation and ER diagram | _(name)_ |
 | 30 Nov | _(name)_ | Repository restructured to the course layout; schema v3 for RICE & SHINE; ingestion pipeline, queries and docs drafted with an AI assistant (see [ai-log.md](ai-log.md), entry 2026-11-30) | _(name)_ |
+| 1 Dec | Myo Min Lin | Downloaded the Kaggle copy and verified it against the checksums; ran download.py and ingest.py on a Windows 11 laptop; laptop timing added to the ingestion baseline; raw CSVs removed from Git | Jonathan |
