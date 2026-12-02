@@ -29,6 +29,13 @@ Status values: `todo`, `doing`, `done`.
 | T-21 | `docs/report.md` (Projektbericht, five headings) | Surface | Person 9 | All five headings filled with links to evidence | 13 Dec | todo |
 | T-22 | `docs/demo-plan.md` and the 2-minute fallback video | Surface | Person 9 | Relay order, who answers what, video recorded | 10 Dec | todo |
 | T-23 | Peer review from another team | Surface | Person 9 | They rebuild from the README in three commands; findings fixed | 10 Dec | todo |
+| T-24 | Fair proof: ER diagram, one valid insert and one the database rejects | Proof | Person 1 | Shown in a rehearsal within one minute | 15 Dec | todo |
+| T-25 | Laptop load timing added to the ingestion baseline | Data | Person 2 | The baseline has at least one row measured on a team laptop | 3 Dec | done |
+| T-26 | Fair proof: a bad row and its quarantine record, live | Data | Person 3 | Shown in a rehearsal within one minute; a second run does not quarantine it twice | 15 Dec | todo |
+| T-27 | Clear messages for empty results and bad input | Surface | Person 7 | Every bad-input case has a screenshot and an understandable message | 10 Dec | todo |
+| T-28 | Keep the backlog prioritized and the Revisions list current | Surface | Person 8 | The Revisions list has a dated entry for each session (3, 10 and 15 Dec) | 15 Dec | doing |
+| T-29 | Story segment and the 60-second pitch | Surface | Person 8 | Delivered in under 60 seconds in the rehearsal | 15 Dec | doing |
+| T-30 | Two timed rehearsals of the fair table | Surface | Person 9 | Both rehearsals fit the time, and every member answered their question | 15 Dec | todo |
 
 ## Revisions
 
@@ -40,3 +47,4 @@ Dated changes to the plan. This list is the evidence that we followed or revised
 - **2 Dec 2026:** Story revised by the Product Owner (backlog item T-10). The technician is now Tom Brown, and the five plants are now Düsseldorf (HQ, was Ahlen), Gütersloh (pilot, was Warendorf), Bielefeld (was Beckum), Cologne (was Soest) and Frankfurt in Hesse (was Lauingen in Bavaria). Reason: a team from several countries should be able to say the names easily in the demo. Only names changed: the plant numbers, the placement rule and every query result stay the same. Updated in the docs, `schema.sql`, `seed.sql`, `queries.sql` comments and both test files; all 90 tests pass. The outdated case brief and the empty story file in the repository root were removed (the current versions are in `MachineX-schema/docs/`). `story.md` no longer has a written 60-second pitch; the interface idea (plant floor with green, yellow and red machines) is marked for Person 7 to confirm.
 - **2 Dec 2026:** The maintenance coordinator is now Max Park (was Jana Krüger), for the same reason as the rename of the technician. This closes the last open naming decision in T-10. The goods flows into Frankfurt stay as inferred from its fit-out role.
 - **2 Dec 2026:** Every must-have in [requirements.md](requirements.md) now has an *Accepted when* line, so each one can be checked in the repository. The story revision was first committed as "T-24", but T-24 on the team board is Person 1's fair proof; the work belongs to T-10, and the duplicate backlog row was removed.
+- **2 Dec 2026:** The plan was aligned with the team board. `requirements.md` now names the board cards behind each must-have and takes its dates from them: the index proof, the injection demo and the work-order form are due on 8 Dec, the triggers on 7 Dec. Cards T-24 to T-30, which existed only on the board, were added to this backlog.
