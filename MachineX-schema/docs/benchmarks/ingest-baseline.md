@@ -32,11 +32,11 @@ PdM_maint.csv             3,286      3,286         0            0      0.05     
 Rows in quarantine (all runs): 0. Rows already present were skipped, so a second run inserts 0.
 
 Machines per plant:
-  Ahlen       25
-  Warendorf   20
-  Beckum      24
-  Soest       23
-  Lauingen     8
+  Düsseldorf  25
+  Gütersloh   20
+  Bielefeld   24
+  Cologne     23
+  Frankfurt    8
 ```
 
 Second run (`uv run python ingest.py`):
@@ -52,11 +52,11 @@ PdM_maint.csv             3,286          0     3,286            0      0.04     
 Rows in quarantine (all runs): 0. Rows already present were skipped, so a second run inserts 0.
 
 Machines per plant:
-  Ahlen       25
-  Warendorf   20
-  Beckum      24
-  Soest       23
-  Lauingen     8
+  Düsseldorf  25
+  Gütersloh   20
+  Bielefeld   24
+  Cologne     23
+  Frankfurt    8
 ```
 
 **Result:** 0 rows quarantined, `PRAGMA integrity_check` = ok, `PRAGMA foreign_key_check` = no rows.

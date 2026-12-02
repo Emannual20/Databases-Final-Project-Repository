@@ -34,13 +34,13 @@ PRAGMA foreign_keys = ON;
 -- COMPANY TABLES (RICE & SHINE facts from docs/case-brief.md)
 -- =====================================================================
 
--- plant: the five RICE & SHINE sites. Four are in NRW, one in Bavaria.
+-- plant: the five RICE & SHINE sites. Four are in NRW, one in Hesse.
 CREATE TABLE plant (
     plant_id     INTEGER PRIMARY KEY,              -- 1..5 as numbered in the case brief
     city         TEXT    NOT NULL UNIQUE
                  CHECK (length(trim(city)) > 0),
     state        TEXT    NOT NULL
-                 CHECK (state IN ('NRW', 'Bavaria')),
+                 CHECK (state IN ('NRW', 'Hesse')),
     role         TEXT    NOT NULL
                  CHECK (length(trim(role)) > 0),
     employees    INTEGER NOT NULL
@@ -91,7 +91,7 @@ CREATE TABLE product_series (
 );
 
 -- plant_supply: goods that flow from one plant to another (n:m on plant).
--- Answers "which plants does a stop in Warendorf affect?"
+-- Answers "which plants does a stop in Gütersloh affect?"
 CREATE TABLE plant_supply (
     supplier_plant_id INTEGER NOT NULL
                       REFERENCES plant (plant_id) ON DELETE RESTRICT,
@@ -105,11 +105,11 @@ CREATE TABLE plant_supply (
 
 -- Company facts (docs/case-brief.md). Fictional case data.
 INSERT INTO plant (plant_id, city, state, role, employees, site_area_m2) VALUES
-    (1, 'Ahlen',     'NRW',     'Headquarters, RS-T transplanter final assembly, R&D, sales', 62, 9500),
-    (2, 'Warendorf', 'NRW',     'Gearbox and drivetrain machining, seed-metering components', 28, 5800),
-    (3, 'Beckum',    'NRW',     'RS-D grain drill assembly and testing',                      34, 7200),
-    (4, 'Soest',     'NRW',     'RS-C headers, harvest attachments, RS-H8 combine assembly',  30, 6400),
-    (5, 'Lauingen',  'Bavaria', 'Southern fit-out of drills and headers, spare-parts depot',  18, 4100);
+    (1, 'Düsseldorf', 'NRW',     'Headquarters, RS-T transplanter final assembly, R&D, sales', 62, 9500),
+    (2, 'Gütersloh',  'NRW',     'Gearbox and drivetrain machining, seed-metering components', 28, 5800),
+    (3, 'Bielefeld',  'NRW',     'RS-D grain drill assembly and testing',                      34, 7200),
+    (4, 'Cologne',    'NRW',     'RS-C headers, harvest attachments, RS-H8 combine assembly',  30, 6400),
+    (5, 'Frankfurt',  'Hesse',   'Southern fit-out of drills and headers, spare-parts depot',  18, 4100);
 
 INSERT INTO machine_type (machine_type_id, source_model, name, short_name, description) VALUES
     (1, 'model1', 'CNC machining centre',       'Machining Centre', 'Machines gearbox housings and drivetrain parts'),

@@ -14,9 +14,9 @@
 -- Time: the data is from 2015, so queries never use 'now'. They take
 -- :as_of in the form 'YYYY-MM-DD HH:MM:SS'.
 -- Demo moment: as_of = '2015-03-31 06:00:00' (a Tuesday). Q1 puts
--- Machining Centre 3 in Warendorf at the top of all 100 machines
+-- Machining Centre 3 in Gütersloh at the top of all 100 machines
 -- (3 errors in 24 h, vibration +31.9 %). The next morning, 2015-04-01
--- 06:00, its components comp2 and comp4 fail. This is Stefan's story.
+-- 06:00, its components comp2 and comp4 fail. This is Tom's story.
 -- =====================================================================
 
 
@@ -210,7 +210,7 @@ ORDER BY a.is_home_plant DESC, t.full_name;
 -- name: q8_supply_impact
 -- title: Q8 If this plant stops, which plants and products are affected?
 -- params: plant
--- Why a stop in Warendorf reaches Ahlen a week later (case brief example).
+-- Why a stop in Gütersloh reaches Düsseldorf a week later (case brief example).
 SELECT s.city   AS stopped_plant,
        r.city   AS affected_plant,
        ps.goods,

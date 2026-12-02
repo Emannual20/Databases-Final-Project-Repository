@@ -7,7 +7,7 @@ This repository contains the files for our databases final project. The project 
 - `databases/` — database files and related assets.
 - `documentation/` — project documentation.
 - `UI/` — user interface design and related files.
-- `story file.md` — space for project story information.
+- `MachineX-schema/` — the project: schema, ingestion, queries, tests, and the docs (story, charter, case brief, requirements, backlog).
 
 ## Collaborators
 

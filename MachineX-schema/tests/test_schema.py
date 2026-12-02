@@ -25,7 +25,7 @@ def fresh_db(foreign_keys=True):
 
 
 def add_machine(conn, machine_id=1, model="model3", plant_id=1):
-    """A hydraulic fixture (model3) in Plant 1 Ahlen unless told otherwise."""
+    """A hydraulic fixture (model3) in Plant 1 Düsseldorf unless told otherwise."""
     conn.execute(
         "INSERT INTO machine (machine_id, model, age_years, plant_id, machine_name) "
         "VALUES (?, ?, 18, ?, ?)",
@@ -482,28 +482,28 @@ class RiceAndShineCompanyTests(unittest.TestCase):
         self.assertEqual(self.count("product_series"), 5)
         self.assertEqual(self.count("plant_supply"), 5)
         cities = [r[0] for r in self.conn.execute("SELECT city FROM plant ORDER BY plant_id")]
-        self.assertEqual(cities, ["Ahlen", "Warendorf", "Beckum", "Soest", "Lauingen"])
+        self.assertEqual(cities, ["Düsseldorf", "Gütersloh", "Bielefeld", "Cologne", "Frankfurt"])
 
     def test_only_lauingen_is_outside_nrw(self):
-        """four plants in NRW, one in Bavaria, as in the case brief"""
+        """four plants in NRW, one in Hesse, as in the case brief"""
         rows = self.conn.execute("SELECT city FROM plant WHERE state <> 'NRW'").fetchall()
-        self.assertEqual(rows, [("Lauingen",)])
+        self.assertEqual(rows, [("Frankfurt",)])
 
     def test_warendorf_supplies_three_plants(self):
-        """plant_supply: a stop in Warendorf affects Ahlen, Beckum and Soest"""
+        """plant_supply: a stop in Gütersloh affects Düsseldorf, Bielefeld and Cologne"""
         rows = self.conn.execute(
             "SELECT p.city FROM plant_supply s JOIN plant p ON p.plant_id = s.receiver_plant_id "
             "WHERE s.supplier_plant_id = 2 ORDER BY p.plant_id").fetchall()
-        self.assertEqual([r[0] for r in rows], ["Ahlen", "Beckum", "Soest"])
+        self.assertEqual([r[0] for r in rows], ["Düsseldorf", "Bielefeld", "Cologne"])
 
     def test_machine_must_stand_in_a_plant_that_hosts_its_type(self):
-        """composite FK: a CNC machining centre (model1) cannot be registered in Lauingen"""
+        """composite FK: a CNC machining centre (model1) cannot be registered in Frankfurt"""
         with self.assertRaises(sqlite3.IntegrityError) as ctx:
             add_machine(self.conn, 1, model="model1", plant_id=5)
         self.assertIn("FOREIGN KEY", str(ctx.exception))
 
     def test_machine_in_hosting_plant_accepted(self):
-        """a CNC machining centre (model1) in Warendorf is accepted"""
+        """a CNC machining centre (model1) in Gütersloh is accepted"""
         add_machine(self.conn, 1, model="model1", plant_id=2)
         self.assertEqual(self.count("machine"), 1)
 
@@ -518,7 +518,7 @@ class RiceAndShineCompanyTests(unittest.TestCase):
             add_machine(self.conn, 1, plant_id=6)
 
     def test_machine_names_unique_per_plant(self):
-        """UNIQUE (plant_id, machine_name): no two 'Machining Centre 3' in Warendorf"""
+        """UNIQUE (plant_id, machine_name): no two 'Machining Centre 3' in Gütersloh"""
         sql = ("INSERT INTO machine (machine_id, model, age_years, plant_id, machine_name) "
                "VALUES (?, 'model1', 5, 2, 'Machining Centre 3')")
         self.conn.execute(sql, (1,))
@@ -544,9 +544,9 @@ class RiceAndShineCompanyTests(unittest.TestCase):
 
     def test_technician_has_at_most_one_home_plant(self):
         """partial unique index: a technician cannot have two home plants"""
-        tech = add_technician(self.conn, "Stefan")
+        tech = add_technician(self.conn, "Tom")
         self.conn.execute("INSERT INTO technician_assignment VALUES (?, 2, 1)", (tech,))
-        self.conn.execute("INSERT INTO technician_assignment VALUES (?, 3, 0)", (tech,))  # covers Beckum too
+        self.conn.execute("INSERT INTO technician_assignment VALUES (?, 3, 0)", (tech,))  # covers Bielefeld too
         with self.assertRaises(sqlite3.IntegrityError):
             self.conn.execute("INSERT INTO technician_assignment VALUES (?, 1, 1)", (tech,))
 
