@@ -11,7 +11,7 @@ RICE & SHINE builds rice transplanters, grain drills and combine headers in five
 | Actor | Role | What they need from MachineX |
 | --- | --- | --- |
 | Tom Brown | Maintenance technician, Plant 2 Gütersloh (also covers Bielefeld) | This morning's risk list for his plants; one machine's recent history before he drives there |
-| Jana Krüger | Maintenance coordinator, HQ Düsseldorf | The risk list across all five plants, open work orders, who covers which plant |
+| Max Park | Maintenance coordinator, HQ Düsseldorf | The risk list across all five plants, open work orders, who covers which plant |
 | Shift lead, Gütersloh machining line | Production | A way to report a problem on a machine (a work order with source `operator_report`) |
 | Dr.-Ing. Katharina Brenner | Founder and managing director | A monthly downtime and failure summary per plant and product line. Read only, never the live database |
 
@@ -31,14 +31,14 @@ All in [`queries.sql`](../queries.sql), available as forms in Datasette (`uv run
 
 | ID | Query | Decision it supports | Who |
 | --- | --- | --- | --- |
-| Q1 | `q1_morning_risk_list(as_of, plant)`, the headline query | Which machine gets a technician first | Tom, Jana |
+| Q1 | `q1_morning_risk_list(as_of, plant)`, the headline query | Which machine gets a technician first | Tom, Max |
 | Q2 | `q2_machine_history(machine_id, as_of)` | What to check before arriving at the machine | Tom |
-| Q3 | `q3_component_overdue(as_of, plant)` | Which preventive replacement to plan | Jana |
-| Q4 | `q4_errors_before_failure` | Which error codes deserve an alert rule | Jana |
-| Q5 | `q5_open_work_orders_aging(as_of)` | Which work orders to escalate | Jana |
-| Q6 | `q6_technician_workload` | Who gets the next job | Jana |
-| Q7 | `q7_technicians_for_machine(machine_id)` | Which technicians may take a work order for this machine | Jana |
-| Q8 | `q8_supply_impact(plant)` | Which plants and products a stop affects | Jana, Katharina Brenner |
+| Q3 | `q3_component_overdue(as_of, plant)` | Which preventive replacement to plan | Max |
+| Q4 | `q4_errors_before_failure` | Which error codes deserve an alert rule | Max |
+| Q5 | `q5_open_work_orders_aging(as_of)` | Which work orders to escalate | Max |
+| Q6 | `q6_technician_workload` | Who gets the next job | Max |
+| Q7 | `q7_technicians_for_machine(machine_id)` | Which technicians may take a work order for this machine | Max |
+| Q8 | `q8_supply_impact(plant)` | Which plants and products a stop affects | Max, Katharina Brenner |
 | Q9, Q10 | `q9_plant_overview`, `q10_quarantine_report` | What is monitored where; which source rows were rejected | everyone |
 
 **The first query, said out loud:** "Which machines had the most errors and the biggest vibration rise above their own 7-day baseline in the last 24 hours, and have no open work order?" On Tuesday 31 March 2015 at 06:00 it returns Machining Centre 3 in Gütersloh first: 3 errors, vibration +31.9%. Its components fail the next morning.
