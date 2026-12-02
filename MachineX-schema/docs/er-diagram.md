@@ -180,4 +180,4 @@ erDiagram
 - `quarantine` stands alone on purpose: it holds rejected CSV rows, which by definition do not
   point at valid records. `(source_file, line_no)` is unique.
 - All **100 machines** from the source data are loaded, spread over the five plants
-  (Ahlen 25, Warendorf 20, Beckum 24, Soest 23, Lauingen 8).
+  (Düsseldorf 25, Gütersloh 20, Bielefeld 24, Cologne 23, Frankfurt 8).

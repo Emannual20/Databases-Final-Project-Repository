@@ -124,7 +124,7 @@ class MachinePlacementTests(PipelineTestCase):
         self.assertEqual(self.placement(), first)
 
     def test_machining_centre_lands_in_warendorf(self):
-        """machine 17 (model1, CNC machining centre) is placed in Plant 2 Warendorf"""
+        """machine 17 (model1, CNC machining centre) is placed in Plant 2 Gütersloh"""
         run_ingest(CLEAN, self.db)
         rows = {mid: (plant, name) for mid, plant, name in self.placement()}
         self.assertEqual(rows[17][0], 2)
@@ -236,10 +236,10 @@ class QueryTests(PipelineTestCase):
         self.assertGreater(rows[0][5], 0)
 
     def test_q1_plant_filter(self):
-        """Q1 filtered to Warendorf returns only Warendorf machines"""
-        rows = self.run_query("q1_morning_risk_list", plant="Warendorf")
+        """Q1 filtered to Gütersloh returns only Gütersloh machines"""
+        rows = self.run_query("q1_morning_risk_list", plant="Gütersloh")
         self.assertTrue(rows)
-        self.assertEqual({r[0] for r in rows}, {"Warendorf"})
+        self.assertEqual({r[0] for r in rows}, {"Gütersloh"})
 
     def test_q1_injection_attempt_returns_nothing(self):
         """a bound parameter treats an injection attempt as a plain (unknown) city name"""
@@ -247,14 +247,14 @@ class QueryTests(PipelineTestCase):
         self.assertEqual(rows, [])
 
     def test_q8_warendorf_stop_affects_three_plants(self):
-        """Q8: a stop in Warendorf reaches Ahlen, Beckum and Soest"""
-        rows = self.run_query("q8_supply_impact", plant="Warendorf")
-        self.assertEqual([r[1] for r in rows], ["Ahlen", "Beckum", "Soest"])
+        """Q8: a stop in Gütersloh reaches Düsseldorf, Bielefeld and Cologne"""
+        rows = self.run_query("q8_supply_impact", plant="Gütersloh")
+        self.assertEqual([r[1] for r in rows], ["Düsseldorf", "Bielefeld", "Cologne"])
 
     def test_q7_routes_to_warendorf_technicians(self):
-        """Q7: Stefan covers machine 17's plant (Warendorf) as his home plant"""
+        """Q7: Tom covers machine 17's plant (Gütersloh) as his home plant"""
         rows = self.run_query("q7_technicians_for_machine")
-        self.assertIn(("Stefan Wagner", "home plant"), {(r[2], r[4]) for r in rows})
+        self.assertIn(("Tom Brown", "home plant"), {(r[2], r[4]) for r in rows})
 
 
 if __name__ == "__main__":

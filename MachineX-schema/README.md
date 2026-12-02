@@ -18,7 +18,7 @@ uv run python serve.py --open    # 3. open the database and all queries in the b
 
 Step 2 downloads about 80 MB the first time and the load takes about a minute. Running it again adds 0 rows. To start over, use `uv run python ingest.py --rebuild`.
 
-In the browser, open **Q1** and enter `as_of` = `2015-03-31 06:00:00`, leaving `plant` empty. Machining Centre 3 in Warendorf comes first. It fails the next morning.
+In the browser, open **Q1** and enter `as_of` = `2015-03-31 06:00:00`, leaving `plant` empty. Machining Centre 3 in Gütersloh comes first. It fails the next morning.
 
 ## Run the tests
 

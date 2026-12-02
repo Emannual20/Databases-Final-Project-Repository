@@ -92,14 +92,14 @@ The source data has no plants. MachineX places each machine with a fixed rule, s
 
 | Source code | Machine type | Hosted at |
 | --- | --- | --- |
-| `model1` | CNC machining centre | Warendorf |
-| `model2` | Test bench (gearbox, drill and header benches) | Ahlen, Warendorf, Beckum, Soest |
-| `model3` | Hydraulic assembly fixture | Ahlen, Beckum, Soest |
-| `model4` | Assembly-line station (conveyor and cylinders) | Ahlen, Beckum, Soest, Lauingen |
+| `model1` | CNC machining centre | Gütersloh |
+| `model2` | Test bench (gearbox, drill and header benches) | Düsseldorf, Gütersloh, Bielefeld, Cologne |
+| `model3` | Hydraulic assembly fixture | Düsseldorf, Bielefeld, Cologne |
+| `model4` | Assembly-line station (conveyor and cylinders) | Düsseldorf, Bielefeld, Cologne, Frankfurt |
 
 **Placement rule** (`place_machines` in `ingest.py`): for each machine type, take its machines in `machineID` order and deal them in turn to the plants that host the type, in plant order. Names are the type's short name plus a counter per plant, for example `Machining Centre 3`.
 
-**Result on the full data:** Ahlen 25 machines, Warendorf 20, Beckum 24, Soest 23, Lauingen 8. Source machine 17 becomes **Machining Centre 3 in Warendorf**, the machine in Stefan's story.
+**Result on the full data:** Düsseldorf 25 machines, Gütersloh 20, Bielefeld 24, Cologne 23, Frankfurt 8. Source machine 17 becomes **Machining Centre 3 in Gütersloh**, the machine in Tom's story.
 
 The schema backs this up: the composite foreign key `machine (model, plant_id)` to `plant_machine_type` rejects any machine placed in a plant that does not host its type.
 

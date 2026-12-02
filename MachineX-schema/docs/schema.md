@@ -30,9 +30,9 @@ apart, because each kind changes for a different reason and is filled in a diffe
 
 - `plant`: the five sites. Without it we cannot say where a machine stands or which plants a stop hurts.
 - `machine_type`: the four kinds of equipment (machining centre, test bench, hydraulic fixture, line station). Each is tied to the source codes `model1` to `model4`, so the CSV needs no translation.
-- `plant_machine_type`: which plant hosts which type. It is its own table because the relationship is many-to-many (a plant hosts several types, and a type stands in several plants). It is the rule behind "no machining centre in Lauingen".
+- `plant_machine_type`: which plant hosts which type. It is its own table because the relationship is many-to-many (a plant hosts several types, and a type stands in several plants). It is the rule behind "no machining centre in Frankfurt".
 - `product_series`: what the company builds and where it is assembled, so a report can say which products a stop affects.
-- `plant_supply`: who delivers to whom. It answers "which plants run short if Warendorf stops?".
+- `plant_supply`: who delivers to whom. It answers "which plants run short if Gütersloh stops?".
 - `machine`: the 100 machines. Each stands in exactly one plant and has a name that is unique within that plant.
 - `component`: the four component codes. Failures and repairs point here, so a typo such as `comp9` is rejected.
 - `technician` and `technician_assignment`: the staff, and which plants each one covers (many-to-many). A partial unique index allows at most one home plant per technician.
@@ -48,7 +48,7 @@ apart, because each kind changes for a different reason and is filled in a diffe
 
 | Table, columns | Points at | What it prevents |
 |---|---|---|
-| `machine (model, plant_id)` | `plant_machine_type (source_model, plant_id)` | A machine in a plant that does not host its type, e.g. a machining centre in Ahlen |
+| `machine (model, plant_id)` | `plant_machine_type (source_model, plant_id)` | A machine in a plant that does not host its type, e.g. a machining centre in Düsseldorf |
 | `alert (telemetry_id, machine_id)` | `telemetry (telemetry_id, machine_id)` | An alert that claims a reading from a different machine triggered it |
 | `work_order (alert_id, machine_id)` | `alert (alert_id, machine_id)` | A work order for machine 1 that points at machine 2's alert |
 | `maintenance_event (work_order_id, machine_id)` | `work_order (work_order_id, machine_id)` | A repair record linked to another machine's work order |
@@ -104,9 +104,9 @@ because the data is from 2015; callers always supply the time.
 ### plant
 | Column | Type | Rules | Meaning |
 |---|---|---|---|
-| plant_id | INTEGER | PK | 1 Ahlen, 2 Warendorf, 3 Beckum, 4 Soest, 5 Lauingen |
+| plant_id | INTEGER | PK | 1 Düsseldorf, 2 Gütersloh, 3 Bielefeld, 4 Cologne, 5 Frankfurt |
 | city | TEXT | NOT NULL, UNIQUE, not blank | Plant location |
-| state | TEXT | `NRW` or `Bavaria` | Four plants in NRW, Lauingen in Bavaria |
+| state | TEXT | `NRW` or `Hesse` | Four plants in NRW, Frankfurt in Hesse |
 | role | TEXT | NOT NULL, not blank | What the plant does |
 | employees | INTEGER | integer, > 0 | About, from the case brief |
 | site_area_m2 | INTEGER | integer, > 0 | Site area in m² |
@@ -126,9 +126,9 @@ because the data is from 2015; callers always supply the time.
 | source_model | TEXT | PK part, FK to machine_type | |
 | plant_id | INTEGER | PK part, FK to plant | |
 
-Hosting (from the case brief): machining centres only in Warendorf; test benches in Ahlen,
-Warendorf, Beckum and Soest; hydraulic fixtures in Ahlen, Beckum and Soest; assembly-line
-stations in Ahlen, Beckum, Soest and Lauingen.
+Hosting (from the case brief): machining centres only in Gütersloh; test benches in Düsseldorf,
+Gütersloh, Bielefeld and Cologne; hydraulic fixtures in Düsseldorf, Bielefeld and Cologne; assembly-line
+stations in Düsseldorf, Bielefeld, Cologne and Frankfurt.
 
 ### product_series
 | Column | Type | Rules | Meaning |
@@ -350,9 +350,9 @@ A sixth plant or a new machine type means inserting rows into `plant`, `machine_
 ## 11. Questions you may be asked (Person 1)
 
 1. **Which constraint would you add first, and what invalid record does it prevent?** The foreign key from `telemetry.machine_id` to `machine`. It prevents a reading for a machine that does not exist.
-2. **How does the schema know a machine is in the right plant?** The composite foreign key `(model, plant_id)` to `plant_machine_type`. A CNC machining centre in Lauingen is rejected because Lauingen does not machine parts.
+2. **How does the schema know a machine is in the right plant?** The composite foreign key `(model, plant_id)` to `plant_machine_type`. A CNC machining centre in Frankfurt is rejected because Frankfurt does not machine parts.
 3. **How does the schema make re-loading safe?** `UNIQUE (machine_id, ts)` plus `ON CONFLICT DO NOTHING`.
 4. **Why are transitions not in your schema?** `CHECK` sees only the new row. Transitions need the old and new status, which is trigger territory (Person 5).
 5. **What is the SQLite foreign-key gotcha?** Enforcement is off per connection until `PRAGMA foreign_keys = ON`.
 6. **What is a composite foreign key, and why are there four?** It links on two columns at once, one of them `machine_id`. Each link then provably stays within one machine (or, for `machine`, within a plant that hosts its type). The four are listed in "The schema in plain words".
-7. **Why 17 tables for this project?** Five hold company facts that the case brief describes (plants, machine types, products, supply), five are reference tables, four hold the loaded history, two hold the workflow, and one keeps rejected rows. Each answers a question in the case: where is a machine, which plants does a stop hurt, who can take the job, what did we reject.
+7. **Why 17 tables for this project?** Five hold company facts that the case brief describes (plants, machine types, products, supply), five are reference tables, four hold the loaded history, two hold the workflow, and one keeps rejected rows. Each answers a question in the case: where is a machine, which plants does a stop hurt, who can take the job, what did we reject.
