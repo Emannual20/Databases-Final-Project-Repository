@@ -1,0 +1,16 @@
+Q1 Benchmark Summary (as_of = 2015-03-31 06:00:00)
+==================================================
+Target check: Machine 17 ("Machining Centre 3 in Gütersloh") ranks #1 with 3 errors_24h and +31.9% vibration drift.
+Note on plant name: The provided schema uses "Gütersloh" for model1; confirm "Warendorf" vs "Gütersloh" with Person 1 / project brief.
+
+1. Clean sample dataset (1,276 telemetry rows)
+   - Plan BEFORE index: SCAN t USING INDEX sqlite_autoindex_telemetry_1 (full scan across time range)
+   - Plan AFTER index : SEARCH t USING COVERING INDEX ix_telemetry_ts_machine_vib (ts>? AND ts<?)
+   - Median of 5 runs BEFORE: ~0.30 ms
+   - Median of 5 runs AFTER : ~0.22 ms
+   - File size cost: +69,632 bytes
+
+2. Scaled dataset (~877,000 telemetry rows, synthetic stress test)
+   - Median of 5 runs BEFORE: ~168.58 ms
+   - Median of 5 runs AFTER : ~3.36 ms (~50x faster)
+   - File size cost: +35.1 MB (+33.5%)
