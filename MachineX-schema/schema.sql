@@ -330,6 +330,121 @@ CREATE UNIQUE INDEX ux_alert_one_active_per_rule
     ON alert (machine_id, alert_rule_id)
     WHERE status IN ('open', 'acknowledged');
 
+-- Trigger (T-15, Person 5): automatically opens an alert when an inserted
+-- telemetry reading breaches an active alert_rule.
+-- Supports both 'absolute_threshold' rules and 'baseline_deviation' rules
+-- (threshold = percent change vs the machine's preceding 7-day average).
+-- INSERT OR IGNORE relies on ux_alert_one_active_per_rule so a second
+-- breaching reading does not raise an error or create a duplicate active alert.
+CREATE TRIGGER trg_telemetry_check_alert_rules
+AFTER INSERT ON telemetry
+BEGIN
+    INSERT OR IGNORE INTO alert (
+        machine_id,
+        alert_rule_id,
+        telemetry_id,
+        triggered_ts,
+        observed_value,
+        message,
+        status
+    )
+    SELECT
+        r.machine_id,
+        r.alert_rule_id,
+        r.telemetry_id,
+        r.triggered_ts,
+        r.observed_val,
+        printf(
+            '%s: %s %.2f %s %.2f (rule %s)',
+            r.description,
+            r.metric,
+            r.observed_val,
+            r.operator,
+            r.threshold,
+            r.rule_code
+        ),
+        'open'
+    FROM (
+        SELECT
+            NEW.machine_id   AS machine_id,
+            ar.alert_rule_id AS alert_rule_id,
+            NEW.telemetry_id AS telemetry_id,
+            NEW.ts           AS triggered_ts,
+            ar.description   AS description,
+            ar.metric        AS metric,
+            ar.operator      AS operator,
+            ar.threshold     AS threshold,
+            ar.rule_code     AS rule_code,
+            CASE ar.rule_type
+                WHEN 'absolute_threshold' THEN
+                    CASE ar.metric
+                        WHEN 'volt'      THEN NEW.volt
+                        WHEN 'rotate'    THEN NEW.rotate
+                        WHEN 'pressure'  THEN NEW.pressure
+                        WHEN 'vibration' THEN NEW.vibration
+                    END
+                WHEN 'baseline_deviation' THEN
+                    (
+                        SELECT
+                            CASE
+                                WHEN AVG(
+                                    CASE ar.metric
+                                        WHEN 'volt'      THEN t.volt
+                                        WHEN 'rotate'    THEN t.rotate
+                                        WHEN 'pressure'  THEN t.pressure
+                                        WHEN 'vibration' THEN t.vibration
+                                    END
+                                ) IS NULL
+                                OR AVG(
+                                    CASE ar.metric
+                                        WHEN 'volt'      THEN t.volt
+                                        WHEN 'rotate'    THEN t.rotate
+                                        WHEN 'pressure'  THEN t.pressure
+                                        WHEN 'vibration' THEN t.vibration
+                                    END
+                                ) = 0 THEN NULL
+                                ELSE 100.0 * (
+                                    (CASE ar.metric
+                                        WHEN 'volt'      THEN NEW.volt
+                                        WHEN 'rotate'    THEN NEW.rotate
+                                        WHEN 'pressure'  THEN NEW.pressure
+                                        WHEN 'vibration' THEN NEW.vibration
+                                    END)
+                                    - AVG(
+                                        CASE ar.metric
+                                            WHEN 'volt'      THEN t.volt
+                                            WHEN 'rotate'    THEN t.rotate
+                                            WHEN 'pressure'  THEN t.pressure
+                                            WHEN 'vibration' THEN t.vibration
+                                        END
+                                    )
+                                ) / AVG(
+                                    CASE ar.metric
+                                        WHEN 'volt'      THEN t.volt
+                                        WHEN 'rotate'    THEN t.rotate
+                                        WHEN 'pressure'  THEN t.pressure
+                                        WHEN 'vibration' THEN t.vibration
+                                    END
+                                )
+                            END
+                        FROM telemetry t
+                        WHERE t.machine_id = NEW.machine_id
+                          AND t.ts >= datetime(NEW.ts, '-7 days')
+                          AND t.ts <  NEW.ts
+                    )
+            END AS observed_val
+        FROM alert_rule ar
+        WHERE ar.is_active = 1
+    ) r
+    WHERE r.observed_val IS NOT NULL
+      AND (
+          (r.operator = '>'  AND r.observed_val >  r.threshold) OR
+          (r.operator = '>=' AND r.observed_val >= r.threshold) OR
+          (r.operator = '<'  AND r.observed_val <  r.threshold) OR
+          (r.operator = '<=' AND r.observed_val <= r.threshold)
+      );
+END;
+
 -- work_order: planned maintenance work, created from an alert or from an
 -- operator's problem report.
 CREATE TABLE work_order (

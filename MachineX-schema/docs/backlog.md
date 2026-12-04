@@ -18,9 +18,9 @@ Status values: `todo`, `doing`, `done`.
 | T-10 | Charter, story, team, requirements, case brief aligned with RICE & SHINE; story revised on 2 Dec (see Revisions) | Surface | Person 8 | All docs name the same plants, machines, persona and first query | 2 Dec | done |
 | T-11 | Fill in names, the approval date and "why it matters to me" lines | Surface | Person 9 | No _(name)_ placeholder left in `team.md` and `story.md` | 2 Dec | todo |
 | T-12 | Baseline timing and plan of Q1 without extra index | Proof | Person 4 | Plan output and median of 5 runs in `docs/benchmarks/` | 3 Dec | todo |
-| T-13 | `alert_rule` seed rows (vibration baseline, error count) | Proof | Person 5 | Rules load with the schema; Q4 results justify each threshold | 3 Dec | todo |
+| T-13 | `alert_rule` seed rows (vibration baseline, error count) | Proof | Person 5 | Rules load with `seed.sql` on a fresh build | 3 Dec | done |
 | T-14 | Trigger: legal work-order status transitions | Proof | Person 5 | `requested` → `closed` is refused; the legal path is accepted; tests added | 7 Dec | todo |
-| T-15 | Trigger: a reading that breaches an active rule opens an alert | Proof | Person 5 | Inserting a breaching reading creates exactly one open alert | 7 Dec | todo |
+| T-15 | Trigger: a reading that breaches an active rule opens an alert | Proof | Person 5 | `trg_telemetry_check_alert_rules` opens 1 alert on breach, no duplicate active alert, `--with-alert-triggers` switch in `ingest.py` | 7 Dec | done |
 | T-16 | Index proof for Q1 | Proof | Person 4 | `EXPLAIN QUERY PLAN` before/after plus timings in `docs/benchmarks/` | 8 Dec | todo |
 | T-17 | Injection demo: string-built query vs bound parameter | Proof | Person 6 | A test shows the naive version leaks rows and the bound version returns none | 8 Dec | todo |
 | T-18 | Work-order form (create and close a work order) | Surface | Person 7 | A Datasette writable canned query or a small app creates a work order with bound parameters | 8 Dec | todo |

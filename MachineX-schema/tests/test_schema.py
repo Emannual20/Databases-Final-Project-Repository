@@ -584,5 +584,88 @@ class ForeignKeyGotchaDemo(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM telemetry").fetchone()[0], 1)
 
 
+class TelemetryAlertTriggerTests(unittest.TestCase):
+    """T-15: AFTER INSERT ON telemetry trigger opens one alert on breach and avoids duplicates."""
+
+    def setUp(self):
+        self.conn = fresh_db()
+        add_machine(self.conn, machine_id=1)
+        self.rule_id = add_rule(
+            self.conn,
+            code="VIB_HIGH",
+            rule_type="absolute_threshold",
+            metric="vibration",
+            operator=">",
+            threshold=50.0,
+            severity="critical",
+            is_active=1,
+        )
+
+    def test_non_breaching_reading_creates_no_alert(self):
+        """a telemetry reading within threshold opens no alert"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=42.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 0)
+
+    def test_breaching_reading_creates_exactly_one_open_alert(self):
+        """one breaching reading creates exactly one open alert referencing that reading"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=58.5)
+        rows = self.conn.execute(
+            "SELECT machine_id, alert_rule_id, telemetry_id, triggered_ts, observed_value, status "
+            "FROM alert"
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        tid = self.conn.execute("SELECT telemetry_id FROM telemetry").fetchone()[0]
+        self.assertEqual(rows[0], (1, self.rule_id, tid, "2015-01-01 06:00:00", 58.5, "open"))
+
+    def test_second_breaching_reading_does_not_create_duplicate_active_alert(self):
+        """partial unique index + INSERT OR IGNORE prevents a second active alert for same rule"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=58.5)
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 07:00:00", vibration=64.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 1)
+
+    def test_inactive_rule_does_not_fire_trigger(self):
+        """an alert_rule with is_active = 0 is ignored by the trigger"""
+        self.conn.execute("UPDATE alert_rule SET is_active = 0 WHERE alert_rule_id = ?", (self.rule_id,))
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=99.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 0)
+
+    def test_new_alert_created_after_previous_alert_resolved(self):
+        """resolving the first open alert allows a subsequent breaching reading to open a new alert"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=58.5)
+        aid = self.conn.execute("SELECT alert_id FROM alert").fetchone()[0]
+        self.conn.execute(
+            "UPDATE alert SET status = 'resolved', closed_ts = '2015-01-01 06:30:00' WHERE alert_id = ?",
+            (aid,),
+        )
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 07:00:00", vibration=62.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 2)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM alert WHERE status = 'open'").fetchone()[0], 1
+        )
+
+    def test_baseline_deviation_rule_triggers_when_spike_exceeds_percent(self):
+        """baseline_deviation rule compares NEW reading against preceding 7-day average"""
+        self.conn.execute("UPDATE alert_rule SET is_active = 0")
+        b_rule = add_rule(
+            self.conn,
+            code="VIB_BASE_30",
+            rule_type="baseline_deviation",
+            metric="vibration",
+            operator=">",
+            threshold=30.0,
+            severity="critical",
+            is_active=1,
+        )
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=40.0)
+        add_reading(self.conn, machine_id=1, ts="2015-01-02 06:00:00", vibration=40.0)
+        # +20% (48.0) -> below +30% threshold, no alert
+        add_reading(self.conn, machine_id=1, ts="2015-01-03 06:00:00", vibration=48.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 0)
+        # +40% (56.0) -> exceeds +30% threshold, opens 1 alert
+        add_reading(self.conn, machine_id=1, ts="2015-01-03 07:00:00", vibration=56.0)
+        row = self.conn.execute("SELECT alert_rule_id, status FROM alert").fetchone()
+        self.assertEqual(row, (b_rule, "open"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
