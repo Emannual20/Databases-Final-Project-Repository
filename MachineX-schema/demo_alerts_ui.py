@@ -2,20 +2,22 @@
 """
 demo_alerts_ui.py
 =================
-Self-contained, double-clickable demo & developer reference for:
+Self-contained, double-clickable demo & developer reference for all three Person 5 tasks:
   - Task 1 (T-13): Seeded alert rules (`alert_rule` table from `seed.sql`)
   - Task 2 (T-15): Live telemetry alert trigger (`trg_telemetry_check_alert_rules` in `schema.sql`)
+  - Task 3 (T-14): Work-order status transition trigger (`trg_work_order_status_transitions` in `schema.sql`)
 
 HOW IT WORKS (AND HOW TO INTEGRATE INTO THE FINAL UI):
 1. Runs `ingest.py` to build a clean demo SQLite database (`demo_machinex.db`) with the
-   4 default alert rules seeded and the `AFTER INSERT ON telemetry` trigger active.
+   4 default alert rules seeded and both database triggers active.
 2. Executes live `INSERT INTO telemetry (...)` statements that breach thresholds—triggering
    automatic `INSERT`s into `alert` without any application-side alert logic.
-3. Queries `alert_rule` and `alert` (joined with `machine` and `plant`) and exposes both:
-   - An interactive local web UI (opens automatically in your browser, with buttons to simulate
-     new live sensor breaches, duplicate-suppression checks, and resolving alerts!)
-   - Clean JSON API endpoints (`/api/state`, `/api/simulate`, `/api/resolve`, `/api/reset`)
-     that your UI teammate can copy directly into the final application.
+3. Creates a sample work order from Alert #1 in status `requested` so you can test both
+   legal transitions (`requested -> planned -> in_progress <-> waiting_parts -> done -> closed`)
+   and illegal transitions (e.g., `requested -> closed`, which SQLite rejects via `RAISE(ABORT)`).
+4. Exposes an interactive local web UI and clean JSON API endpoints (`/api/state`,
+   `/api/simulate`, `/api/resolve`, `/api/wo_status`, `/api/reset`) that your UI teammate
+   can copy directly into the final application.
 
 Run by double-clicking this file, or via terminal:
     python3 demo_alerts_ui.py
@@ -80,15 +82,38 @@ JOIN plant p      ON p.plant_id      = m.plant_id
 ORDER BY a.alert_id DESC;
 """
 
+SQL_GET_WORK_ORDERS = """
+SELECT
+    w.work_order_id,
+    w.status,
+    w.request_source,
+    w.alert_id,
+    w.title,
+    m.machine_id,
+    m.machine_name,
+    p.city AS plant_city,
+    t.full_name AS technician_name,
+    w.requested_ts,
+    w.planned_ts,
+    w.started_ts,
+    w.completed_ts,
+    w.closed_ts,
+    w.technician_note
+FROM work_order w
+JOIN machine m         ON m.machine_id       = w.machine_id
+JOIN plant p           ON p.plant_id         = m.plant_id
+LEFT JOIN technician t ON t.technician_id    = w.technician_id
+ORDER BY w.work_order_id DESC;
+"""
+
 # ---------------------------------------------------------------------------
-# 2. DATABASE SETUP & LIVE BREACH SIMULATION COMMANDS
+# 2. DATABASE SETUP & LIVE SIMULATION COMMANDS
 # ---------------------------------------------------------------------------
 
 def setup_demo_database() -> list[str]:
-    """Builds demo_machinex.db using ingest.py and runs initial live breach demos."""
+    """Builds demo_machinex.db using ingest.py and sets up sample alerts + work order."""
     executed_log = []
 
-    # Step A: Choose clean fixtures if full raw CSVs aren't downloaded yet
     raw_dir = RAW_DATA if (RAW_DATA / "PdM_telemetry.csv").exists() else FIXTURES_CLEAN
 
     cmd = [
@@ -102,11 +127,10 @@ def setup_demo_database() -> list[str]:
     executed_log.append(f"$ {' '.join(Path(c).name if i == 1 else c for i, c in enumerate(cmd))}")
     subprocess.run(cmd, cwd=str(ROOT), check=True)
 
-    # Step B: Insert sample live telemetry readings to demonstrate Task 2 trigger
     conn = sqlite3.connect(DEMO_DB)
     conn.execute("PRAGMA foreign_keys = ON;")
     try:
-        sample_inserts = [
+        sample_statements = [
             # 1) Breaches VIB_HIGH_ABS (vibration 75.0 > 55.0) on Machine 17 -> Opens Alert #1
             (
                 "INSERT INTO telemetry (machine_id, ts, volt, rotate, pressure, vibration) "
@@ -122,8 +146,13 @@ def setup_demo_database() -> list[str]:
                 "INSERT INTO telemetry (machine_id, ts, volt, rotate, pressure, vibration) "
                 "VALUES (17, '2016-01-01 08:00:00', 231.5, 440.0, 100.0, 41.0);"
             ),
+            # 4) Create a sample Work Order in 'requested' status linked to Alert #1 (for T-14 demo)
+            (
+                "INSERT INTO work_order (work_order_id, machine_id, alert_id, request_source, title, requested_ts) "
+                "VALUES (1, 17, 1, 'alert', 'Inspect spindle vibration on Machining Centre 1', '2016-01-01 06:15:00');"
+            ),
         ]
-        for sql in sample_inserts:
+        for sql in sample_statements:
             conn.execute(sql)
             executed_log.append(f'sqlite3 demo_machinex.db "{sql}"')
         conn.commit()
@@ -147,10 +176,60 @@ def get_current_state(commands: list[str]) -> dict:
     return {
         "rules": query_all(SQL_GET_ALERT_RULES),
         "alerts": query_all(SQL_GET_TRIGGERED_ALERTS),
+        "work_orders": query_all(SQL_GET_WORK_ORDERS),
         "commands": commands,
         "sql_rules": SQL_GET_ALERT_RULES,
         "sql_alerts": SQL_GET_TRIGGERED_ALERTS,
+        "sql_work_orders": SQL_GET_WORK_ORDERS,
     }
+
+
+def apply_work_order_transition(wo_id: int, target_status: str) -> tuple[str, str]:
+    """Executes an UPDATE on work_order.status so the T-14 trigger validates the transition."""
+    if target_status == "planned":
+        sql = (
+            f"UPDATE work_order SET status = 'planned', technician_id = 2, "
+            f"planned_ts = '2016-01-01 07:00:00' WHERE work_order_id = {wo_id};"
+        )
+    elif target_status == "in_progress":
+        sql = (
+            f"UPDATE work_order SET status = 'in_progress', technician_id = COALESCE(technician_id, 2), "
+            f"started_ts = COALESCE(started_ts, '2016-01-01 08:00:00') WHERE work_order_id = {wo_id};"
+        )
+    elif target_status == "waiting_parts":
+        sql = f"UPDATE work_order SET status = 'waiting_parts' WHERE work_order_id = {wo_id};"
+    elif target_status == "done":
+        sql = (
+            f"UPDATE work_order SET status = 'done', technician_id = COALESCE(technician_id, 2), "
+            f"completed_ts = '2016-01-01 11:00:00', "
+            f"technician_note = 'Replaced spindle bearing and verified alignment.' "
+            f"WHERE work_order_id = {wo_id};"
+        )
+    elif target_status == "closed":
+        sql = (
+            f"UPDATE work_order SET status = 'closed', technician_id = COALESCE(technician_id, 2), "
+            f"completed_ts = COALESCE(completed_ts, '2016-01-01 11:00:00'), "
+            f"technician_note = COALESCE(technician_note, 'Closed after inspection.'), "
+            f"closed_ts = '2016-01-01 12:00:00' WHERE work_order_id = {wo_id};"
+        )
+    elif target_status == "requested":
+        sql = f"UPDATE work_order SET status = 'requested' WHERE work_order_id = {wo_id};"
+    else:
+        raise ValueError(f"Unknown target status: {target_status}")
+
+    conn = sqlite3.connect(DEMO_DB)
+    conn.execute("PRAGMA foreign_keys = ON;")
+    try:
+        cur = conn.execute("SELECT status FROM work_order WHERE work_order_id = ?", (wo_id,)).fetchone()
+        old_status = cur[0] if cur else "?"
+        conn.execute(sql)
+        conn.commit()
+        return sql, f"ACCEPTED by trigger: {old_status} -> {target_status}"
+    except sqlite3.IntegrityError as exc:
+        conn.rollback()
+        return sql, f"REJECTED by database trigger ({exc})"
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -161,10 +240,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>MachineX — Task 1 &amp; Task 2 Live Demo</title>
+  <title>MachineX — T-13, T-14 &amp; T-15 Live Demo</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
-    .container { max-width: 1180px; margin: 0 auto; }
+    .container { max-width: 1220px; margin: 0 auto; }
     h1 { margin: 0 0 6px; font-size: 1.6rem; color: #f8fafc; }
     .subtitle { color: #94a3b8; margin-bottom: 24px; font-size: 0.95rem; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 18px 20px; margin-bottom: 22px; }
@@ -177,14 +256,23 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .critical { background: #7f1d1d; color: #fecaca; }
     .warning { background: #78350f; color: #fde68a; }
     .open { background: #991b1b; color: #fee2e2; }
-    .resolved { background: #14532d; color: #bbf7d0; }
+    .resolved, .closed, .done { background: #14532d; color: #bbf7d0; }
+    .requested { background: #334155; color: #e2e8f0; }
+    .planned { background: #1e3a8a; color: #bfdbfe; }
+    .in_progress { background: #0369a1; color: #bae6fd; }
+    .waiting_parts { background: #78350f; color: #fde68a; }
     .active-1 { background: #065f46; color: #a7f3d0; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-    button { background: #2563eb; color: white; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+    button { background: #2563eb; color: white; border: none; padding: 7px 13px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.83rem; }
     button:hover { background: #1d4ed8; }
     button.secondary { background: #475569; }
     button.secondary:hover { background: #334155; }
+    button.danger { background: #b91c1c; }
+    button.danger:hover { background: #991b1b; }
     button.resolve-btn { background: #059669; padding: 4px 10px; font-size: 0.78rem; }
+    .banner { padding: 10px 14px; border-radius: 8px; font-size: 0.88rem; font-weight: 600; margin-top: 8px; display: none; }
+    .banner.ok { display: block; background: #064e3b; border: 1px solid #059669; color: #a7f3d0; }
+    .banner.err { display: block; background: #7f1d1d; border: 1px solid #ef4444; color: #fecaca; }
     pre { background: #020617; border: 1px solid #334155; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.82rem; color: #a5f3fc; white-space: pre-wrap; word-break: break-word; }
     code { color: #fde047; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
@@ -193,26 +281,50 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </head>
 <body>
 <div class="container">
-  <h1>MachineX — Alert Rules &amp; Live Trigger Demo</h1>
+  <h1>MachineX — Alert Rules (T-13), Live Triggers (T-15) &amp; Work-Order State Machine (T-14)</h1>
   <div class="subtitle">
     Live output from <code>demo_machinex.db</code> &bull; Inspect <code>demo_alerts_ui.py</code> to see the exact SQL &amp; CLI commands for the final UI.
   </div>
 
+  <!-- TASK 3: T-14 WORK ORDER STATUS TRANSITION TRIGGER -->
   <div class="card">
-    <h2>Interactive Trigger Controls (Test Task 2 Live)</h2>
-    <p>Click a button to execute a real <code>INSERT INTO telemetry</code> in SQLite and watch the database trigger respond automatically:</p>
+    <h2>Task 3 (T-14): Work-Order Status Transition Trigger (<code>trg_work_order_status_transitions</code>)</h2>
+    <p>
+      Allowed path: <code>requested &rarr; planned &rarr; in_progress &rlarr; waiting_parts</code>, <code>in_progress &rarr; done &rarr; closed</code>.
+      Any other transition executes <code>RAISE(ABORT, 'illegal status change: &lt;old&gt; -&gt; &lt;new&gt;')</code>.
+    </p>
+    <div class="actions">
+      <strong style="font-size:0.83rem; color:#94a3b8;">Step through legal path:</strong>
+      <button onclick="moveWo(1, 'planned')">&rarr; planned</button>
+      <button onclick="moveWo(1, 'in_progress')">&rarr; in_progress</button>
+      <button onclick="moveWo(1, 'waiting_parts')">&rarr; waiting_parts</button>
+      <button onclick="moveWo(1, 'done')">&rarr; done</button>
+      <button onclick="moveWo(1, 'closed')">&rarr; closed</button>
+      <strong style="font-size:0.83rem; color:#fca5a5; margin-left:8px;">Test illegal jump:</strong>
+      <button class="danger" onclick="moveWo(1, 'closed')">Jump directly to closed</button>
+      <button class="danger" onclick="moveWo(1, 'requested')">Jump back to requested</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>WO ID</th><th>Current Status</th><th>Source</th><th>Machine</th><th>Plant</th><th>Technician</th><th>Title</th><th>Note</th>
+        </tr>
+      </thead>
+      <tbody id="wo-body"></tbody>
+    </table>
+    <div id="wo-msg" class="banner"></div>
+  </div>
+
+  <!-- TASK 2: T-15 LIVE TELEMETRY TRIGGER -->
+  <div class="card">
+    <h2>Task 2 (T-15): Triggered Alerts (<code>trg_telemetry_check_alert_rules</code> on <code>telemetry</code>)</h2>
+    <p>Click a button to execute a real <code>INSERT INTO telemetry</code> in SQLite and watch the database trigger open or deduplicate alerts automatically:</p>
     <div class="actions">
       <button onclick="simulate('vib_breach')">1. Insert Vibration Breach (79.0 &gt; 55.0)</button>
       <button onclick="simulate('pressure_breach')">2. Insert Low Pressure Breach (52.0 &lt; 65.0)</button>
       <button class="secondary" onclick="simulate('normal')">3. Insert Normal Reading (No Alert)</button>
       <button class="secondary" onclick="resetDemo()">Reset Demo Database</button>
     </div>
-    <div id="status-msg" style="font-size:0.85rem; color:#fde047;"></div>
-  </div>
-
-  <div class="card">
-    <h2>Task 2 Output: Triggered Alerts (<code>alert</code> table joined with <code>machine</code> &amp; <code>plant</code>)</h2>
-    <p>Automatically populated by <code>trg_telemetry_check_alert_rules</code> on telemetry insert. Duplicate active alerts for the same machine + rule are suppressed.</p>
     <table>
       <thead>
         <tr>
@@ -221,10 +333,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </thead>
       <tbody id="alerts-body"></tbody>
     </table>
+    <div id="alert-msg" class="banner"></div>
   </div>
 
+  <!-- TASK 1: T-13 SEEDED ALERT RULES -->
   <div class="card">
-    <h2>Task 1 Output: Seeded Alert Rules (<code>alert_rule</code> table from <code>seed.sql</code>)</h2>
+    <h2>Task 1 (T-13): Seeded Alert Rules (<code>alert_rule</code> table from <code>seed.sql</code>)</h2>
     <p>Loaded automatically when building the schema—stored as data so thresholds can be edited without changing code.</p>
     <table>
       <thead>
@@ -258,9 +372,27 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+function showBanner(elId, text, isError) {
+  const el = document.getElementById(elId);
+  el.textContent = text;
+  el.className = 'banner ' + (isError ? 'err' : 'ok');
+}
+
 function renderState(data) {
-  const rulesBody = document.getElementById('rules-body');
-  rulesBody.innerHTML = (data.rules || []).map(r => `
+  document.getElementById('wo-body').innerHTML = (data.work_orders || []).map(w => `
+    <tr>
+      <td>#${escapeHtml(w.work_order_id)}</td>
+      <td><span class="badge ${escapeHtml(w.status)}">${escapeHtml(w.status)}</span></td>
+      <td>${escapeHtml(w.request_source)} (Alert #${escapeHtml(w.alert_id)})</td>
+      <td>${escapeHtml(w.machine_name)} (ID ${escapeHtml(w.machine_id)})</td>
+      <td>${escapeHtml(w.plant_city)}</td>
+      <td>${escapeHtml(w.technician_name || 'Unassigned')}</td>
+      <td>${escapeHtml(w.title)}</td>
+      <td>${escapeHtml(w.technician_note || '—')}</td>
+    </tr>
+  `).join('');
+
+  document.getElementById('rules-body').innerHTML = (data.rules || []).map(r => `
     <tr>
       <td>${escapeHtml(r.alert_rule_id)}</td>
       <td><code>${escapeHtml(r.rule_code)}</code></td>
@@ -273,8 +405,7 @@ function renderState(data) {
     </tr>
   `).join('');
 
-  const alertsBody = document.getElementById('alerts-body');
-  alertsBody.innerHTML = (data.alerts && data.alerts.length) ? data.alerts.map(a => `
+  document.getElementById('alerts-body').innerHTML = (data.alerts && data.alerts.length) ? data.alerts.map(a => `
     <tr>
       <td>#${escapeHtml(a.alert_id)}</td>
       <td><span class="badge ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td>
@@ -292,53 +423,45 @@ function renderState(data) {
   document.getElementById('cmd-log').textContent = (data.commands || []).join('\n');
   document.getElementById('sql-ref').textContent =
     '-- Task 1 (alert_rule):\n' + String(data.sql_rules || '').trim() +
-    '\n\n-- Task 2 (alert feed):\n' + String(data.sql_alerts || '').trim();
+    '\n\n-- Task 2 (alert feed):\n' + String(data.sql_alerts || '').trim() +
+    '\n\n-- Task 3 (work_order list):\n' + String(data.sql_work_orders || '').trim();
 }
 
 async function refresh() {
-  try {
-    const res = await fetch('/api/state');
-    const data = await res.json();
-    renderState(data);
-  } catch (err) {
-    document.getElementById('status-msg').textContent = 'Error refreshing state: ' + err;
-  }
+  const res = await fetch('/api/state');
+  const data = await res.json();
+  renderState(data);
+}
+
+async function moveWo(id, status) {
+  const res = await fetch('/api/wo_status?id=' + id + '&status=' + encodeURIComponent(status));
+  const out = await res.json();
+  showBanner('wo-msg', out.note, out.rejected);
+  await refresh();
 }
 
 async function simulate(kind) {
-  try {
-    const res = await fetch('/api/simulate?kind=' + encodeURIComponent(kind));
-    const out = await res.json();
-    document.getElementById('status-msg').textContent = out.note || out.error || '';
-    await refresh();
-  } catch (err) {
-    document.getElementById('status-msg').textContent = 'Simulation error: ' + err;
-  }
+  const res = await fetch('/api/simulate?kind=' + encodeURIComponent(kind));
+  const out = await res.json();
+  showBanner('alert-msg', out.note, false);
+  await refresh();
 }
 
 async function resolveAlert(id) {
-  try {
-    const res = await fetch('/api/resolve?id=' + id);
-    const out = await res.json();
-    document.getElementById('status-msg').textContent = out.note || out.error || '';
-    await refresh();
-  } catch (err) {
-    document.getElementById('status-msg').textContent = 'Resolve error: ' + err;
-  }
+  const res = await fetch('/api/resolve?id=' + id);
+  const out = await res.json();
+  showBanner('alert-msg', out.note, false);
+  await refresh();
 }
 
 async function resetDemo() {
-  try {
-    const res = await fetch('/api/reset');
-    const out = await res.json();
-    document.getElementById('status-msg').textContent = out.note || out.error || '';
-    await refresh();
-  } catch (err) {
-    document.getElementById('status-msg').textContent = 'Reset error: ' + err;
-  }
+  const res = await fetch('/api/reset');
+  const out = await res.json();
+  showBanner('alert-msg', out.note, false);
+  document.getElementById('wo-msg').className = 'banner';
+  await refresh();
 }
 
-// Render initial data immediately from embedded JSON on first load
 try {
   const initialData = JSON.parse(document.getElementById('initial-state').textContent);
   renderState(initialData);
@@ -381,6 +504,18 @@ class DemoHandler(BaseHTTPRequestHandler):
 
             if parsed.path == "/api/state":
                 self._send_json(get_current_state(self.executed_commands))
+                return
+
+            if parsed.path == "/api/wo_status":
+                wo_id = int(qs.get("id", ["1"])[0])
+                target = qs.get("status", ["planned"])[0]
+                sql, note = apply_work_order_transition(wo_id, target)
+                self.executed_commands.append(f'sqlite3 demo_machinex.db "{sql}"  # -> {note}')
+                self._send_json({
+                    "ok": True,
+                    "rejected": note.startswith("REJECTED"),
+                    "note": note,
+                })
                 return
 
             if parsed.path == "/api/simulate":
@@ -448,7 +583,7 @@ class DemoHandler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
-    print("Building MachineX demo database and running sample telemetry triggers...")
+    print("Building MachineX demo database and running sample triggers (T-13, T-14, T-15)...")
     DemoHandler.executed_commands = setup_demo_database()
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), DemoHandler)
