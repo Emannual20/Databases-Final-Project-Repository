@@ -667,5 +667,136 @@ class TelemetryAlertTriggerTests(unittest.TestCase):
         self.assertEqual(row, (b_rule, "open"))
 
 
+class WorkOrderStatusTransitionTriggerTests(unittest.TestCase):
+    """T-14: BEFORE UPDATE OF status ON work_order enforces legal status transitions."""
+
+    def setUp(self):
+        self.conn = fresh_db()
+        add_machine(self.conn, machine_id=1)
+        self.tech = add_technician(self.conn, name="Tom Brown")
+        self.wo_id = add_work_order(
+            self.conn,
+            machine_id=1,
+            request_source="operator_report",
+            title="Inspect spindle vibration",
+            requested_ts="2015-01-05 11:00:00",
+        )
+
+    def test_full_legal_lifecycle_including_waiting_parts_loop(self):
+        """legal path requested -> planned -> in_progress <-> waiting_parts -> done -> closed succeeds"""
+        # requested -> planned
+        self.conn.execute(
+            "UPDATE work_order SET status = 'planned', technician_id = ?, planned_ts = '2015-01-05 12:00:00' "
+            "WHERE work_order_id = ?",
+            (self.tech, self.wo_id),
+        )
+        # planned -> in_progress
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress', started_ts = '2015-01-05 13:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # in_progress -> waiting_parts
+        self.conn.execute(
+            "UPDATE work_order SET status = 'waiting_parts' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # waiting_parts -> in_progress
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # in_progress -> done
+        self.conn.execute(
+            "UPDATE work_order SET status = 'done', completed_ts = '2015-01-05 15:00:00', "
+            "technician_note = 'Replaced worn bearing.' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # done -> closed
+        self.conn.execute(
+            "UPDATE work_order SET status = 'closed', closed_ts = '2015-01-05 16:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        status = self.conn.execute(
+            "SELECT status FROM work_order WHERE work_order_id = ?", (self.wo_id,)
+        ).fetchone()[0]
+        self.assertEqual(status, "closed")
+
+    def test_requested_to_closed_rejected_with_exact_error(self):
+        """illegal jump requested -> closed is rejected with exact RAISE(ABORT) message"""
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'closed', technician_id = ?, "
+                "completed_ts = '2015-01-05 15:00:00', closed_ts = '2015-01-05 16:00:00', "
+                "technician_note = 'Skipped steps.' WHERE work_order_id = ?",
+                (self.tech, self.wo_id),
+            )
+        self.assertIn("illegal status change: requested -> closed", str(ctx.exception))
+
+    def test_requested_to_in_progress_rejected(self):
+        """illegal jump requested -> in_progress (skipping planned) is rejected"""
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'in_progress', technician_id = ?, "
+                "started_ts = '2015-01-05 13:00:00' WHERE work_order_id = ?",
+                (self.tech, self.wo_id),
+            )
+        self.assertIn("illegal status change: requested -> in_progress", str(ctx.exception))
+
+    def test_closed_back_to_in_progress_rejected(self):
+        """illegal backward transition closed -> in_progress is rejected"""
+        self.conn.execute(
+            "UPDATE work_order SET status = 'planned', technician_id = ?, planned_ts = '2015-01-05 12:00:00' "
+            "WHERE work_order_id = ?",
+            (self.tech, self.wo_id),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress', started_ts = '2015-01-05 13:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'done', completed_ts = '2015-01-05 15:00:00', "
+            "technician_note = 'Done.' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'closed', closed_ts = '2015-01-05 16:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'in_progress' WHERE work_order_id = ?",
+                (self.wo_id,),
+            )
+        self.assertIn("illegal status change: closed -> in_progress", str(ctx.exception))
+
+    def test_waiting_parts_to_done_rejected(self):
+        """illegal jump waiting_parts -> done (must return to in_progress first) is rejected"""
+        self.conn.execute(
+            "UPDATE work_order SET status = 'planned', technician_id = ?, planned_ts = '2015-01-05 12:00:00' "
+            "WHERE work_order_id = ?",
+            (self.tech, self.wo_id),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress', started_ts = '2015-01-05 13:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'waiting_parts' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'done', completed_ts = '2015-01-05 15:00:00', "
+                "technician_note = 'Done.' WHERE work_order_id = ?",
+                (self.wo_id,),
+            )
+        self.assertIn("illegal status change: waiting_parts -> done", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
