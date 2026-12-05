@@ -38,7 +38,7 @@ sys.path.insert(0, str(BACKEND))
 
 import app  # noqa: E402
 import predictive  # noqa: E402
-from industrial import analytics, common, migrate, risk, thresholds as th  # noqa: E402
+from industrial import analytics, common, migrate, risk, rules, thresholds as th  # noqa: E402
 from industrial.common import BadRequest, NotFound  # noqa: E402
 
 DEV_DB = Path(os.environ.get("MACHINEX_DEV_DB", Path(os.environ.get("LOCALAPPDATA", "")) / "MachineX" / "machinex-dev-v5.db"))
@@ -152,6 +152,12 @@ def build_db(path: Path):
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript((SCHEMA_DIR / "schema.sql").read_text(encoding="utf-8"))
     conn.executescript((SCHEMA_DIR / "seed.sql").read_text(encoding="utf-8"))
+    # As ingest.py's default bulk load: Person 5's alert trigger (T-15), if
+    # present, is off while the history is loaded and restored afterwards.
+    alert_trigger = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' "
+                                 "AND name = 'trg_telemetry_check_alert_rules'").fetchone()
+    if alert_trigger:
+        conn.execute("DROP TRIGGER trg_telemetry_check_alert_rules")
     conn.executemany("INSERT INTO machine VALUES (?, ?, ?, ?, ?)", MACHINES)
     rows, t = [], datetime(2015, 3, 15, 7)
     end = datetime(2015, 4, 2, 6)
@@ -176,7 +182,11 @@ def build_db(path: Path):
                       (1, "2015-03-31 07:00:00", "error5")])       # after as_of
     conn.execute("INSERT INTO maintenance_event (machine_id, ts, component_code) VALUES (4, '2015-03-28 06:00:00', 'comp1')")
     conn.commit()
+    if alert_trigger:
+        conn.execute(alert_trigger[0])
+        conn.commit()
     predictive.ensure_rules(conn)
+    rules.align_extension_rules(conn)         # as migrate_v6 does next to Person 5's T-13 seeds
     conn.close()
     migrate.migrate(path, scenarios=False, log=lambda *a, **k: None)     # derived sensor_day for the per-morning history
 

@@ -29,11 +29,13 @@ HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parent
 sys.path.insert(0, str(BACKEND))
 
-from industrial import generator, network  # noqa: E402
+from industrial import generator, network, rules  # noqa: E402
 
 SCHEMA_DIR = BACKEND.parent.parent / "MachineX-schema"
 MIGRATION = SCHEMA_DIR / "migrations" / "004_industrial_extension.sql"
 MIGRATION_V5 = SCHEMA_DIR / "migrations" / "005_story_alignment.sql"
+MIGRATION_V6 = SCHEMA_DIR / "migrations" / "006_work_order_transitions.sql"
+STATUS_TRIGGER = "trg_work_order_status_transitions"
 ORIGINAL_TABLES = ["plant", "machine_type", "plant_machine_type", "product_series", "plant_supply", "machine",
                    "component", "technician", "technician_assignment", "alert_rule", "telemetry", "error_event",
                    "failure_event", "maintenance_event", "alert", "work_order", "quarantine"]
@@ -279,6 +281,81 @@ def migrate_v5(db: Path, regenerate=True, log=print) -> dict:
     return report
 
 
+def migrate_v6(db: Path, log=print) -> dict:
+    """v5 -> v6: Person 5's work-order status-transition trigger (T-14).
+
+    Adds the trigger (or confirms an identical one from the team schema)
+    and aligns the extension's alert rules with Person 5's T-13 seed rules
+    (industrial/rules.py: add missing extension rules, switch off overlapping
+    baseline rules; no row deleted). Every other table is fingerprinted
+    before and after and must be identical; integrity_check and
+    foreign_key_check must pass; the migration is recorded in schema_migration.
+    """
+    conn = sqlite3.connect(db, timeout=30, isolation_level=None)
+    report = {"database": str(db), "started_at": datetime.now().isoformat(timespec="seconds")}
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= 6:
+        log(f"already at schema v{version}; nothing to migrate")
+        conn.close()
+        return {**report, "skipped": True}
+    if version != 5:
+        raise SystemExit(f"expected schema v5, found v{version}")
+    tables = [r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    before = {tb: fingerprint(conn, tb) for tb in tables}
+    sql = MIGRATION_V6.read_text(encoding="utf-8")
+    checksum = hashlib.sha256(sql.encode()).hexdigest()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        trigger_sql = sql[sql.index("CREATE TRIGGER"):].strip().rstrip(";")
+        existing = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+                                (STATUS_TRIGGER,)).fetchone()
+        if existing is None:
+            conn.execute(trigger_sql)
+            report["trigger"] = "installed"
+        elif " ".join(existing[0].split()) == " ".join(trigger_sql.split()):
+            # A database built from the team's schema.sql (Person 5's branch) already has it.
+            report["trigger"] = "already present, identical to 006"
+        else:
+            raise RuntimeError(f"{STATUS_TRIGGER} exists but differs from 006; refusing to replace it")
+        conn.execute("INSERT INTO schema_migration (version, name, checksum, applied_at) VALUES (6, ?, ?, ?)",
+                     ("006_work_order_transitions", checksum, f"{datetime.now():%Y-%m-%d %H:%M:%S}"))
+        conn.execute("PRAGMA user_version = 6")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        conn.close()
+        raise
+    # The extension's alert rules beside Person 5's T-13 seeds (industrial/rules.py).
+    rules_before = [tuple(r) for r in conn.execute("SELECT rule_code, rule_type, metric, threshold, is_active "
+                                                   "FROM alert_rule ORDER BY alert_rule_id")]
+    rconn = sqlite3.connect(db, timeout=30)
+    try:
+        report["alert_rules"] = rules.align_extension_rules(rconn)
+    finally:
+        rconn.close()
+    report["alert_rules"]["before"] = rules_before
+    report["alert_rules"]["after"] = [tuple(r) for r in conn.execute(
+        "SELECT rule_code, rule_type, metric, threshold, is_active FROM alert_rule ORDER BY alert_rule_id")]
+    after = {tb: fingerprint(conn, tb) for tb in tables}
+    report["tables_changed"] = [tb for tb in tables if before[tb] != after[tb]
+                                and tb not in ("schema_migration", "alert_rule")]
+    report["schema_migration_rows"] = after["schema_migration"]["rows"]
+    report["integrity_check"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    report["foreign_key_violations"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    report["trigger_installed"] = conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = ?", (STATUS_TRIGGER,)).fetchone()[0] == 1
+    report["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    if report["tables_changed"]:
+        raise SystemExit(f"TABLES CHANGED: {report['tables_changed']}")
+    if report["integrity_check"] != "ok" or report["foreign_key_violations"]:
+        raise SystemExit(f"integrity problem: {report['integrity_check']}, fk={report['foreign_key_violations']}")
+    log(f"schema v6: {STATUS_TRIGGER} {report['trigger']}; alert rules {report['alert_rules']['added']} added, "
+        f"deactivated {report['alert_rules']['deactivated']}; other tables unchanged; integrity_check ok")
+    return report
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--db", type=Path, required=True, help="development database to migrate")
@@ -288,7 +365,17 @@ def main(argv=None) -> int:
     ap.add_argument("--no-scenarios", action="store_true", help="skip the three default scenarios")
     ap.add_argument("--report", type=Path, help="write the migration report as JSON here")
     ap.add_argument("--v5", action="store_true", help="also migrate v4 -> v5 (approved names, corrected generator)")
+    ap.add_argument("--v6", action="store_true",
+                    help="ONLY migrate v5 -> v6 (Person 5's work-order status trigger); nothing else runs")
     a = ap.parse_args(argv)
+    if a.v6:
+        for p in a.protect:
+            if p.resolve() == a.db.resolve():
+                raise SystemExit("refusing: --db is a protected database")
+        rep = migrate_v6(a.db)
+        if a.report:
+            a.report.write_text(json.dumps(rep, indent=2, default=str), encoding="utf-8")
+        return 0
     for p in a.protect + ([a.source] if a.source else []):
         if p.resolve() == a.db.resolve():
             raise SystemExit("refusing: --db is a protected/source database")

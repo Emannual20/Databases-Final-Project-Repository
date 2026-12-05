@@ -7,7 +7,7 @@ never modify the database even if a handler had a bug.
 import re
 
 from .common import as_of_from, int_arg, machine_or_404, scenario_from, BadRequest
-from . import analytics, risk, operations, planning, network, dbinfo, thresholds
+from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders
 
 
 def _risk_overview(conn, req):
@@ -52,6 +52,16 @@ def _db_overview(conn, req):
 
 
 ROUTES = [
+    ("GET", r"^/api/work-orders$", work_orders.api_list, False,
+     "Work orders, newest first, with counts per status (status)"),
+    ("GET", r"^/api/work-orders/form$", work_orders.api_form, False,
+     "Create-form data: machines; for machine_id also the technicians allowed by Q7 and its alerts (machine_id)"),
+    ("GET", r"^/api/work-orders/(\d+)$", work_orders.api_detail, False,
+     "One work order, the status changes Person 5's trigger allows and refuses, eligible technicians"),
+    ("POST", r"^/api/work-orders$", work_orders.api_create, True,
+     "ADMIN: create a work order in status requested (machine_id, title, description, request_source, alert_id, technician_id, requested_ts)"),
+    ("POST", r"^/api/work-orders/(\d+)/status$", work_orders.api_change_status, True,
+     "ADMIN: change the status; the trigger and CHECK constraints decide (status, event_ts, technician_id, technician_note)"),
     ("GET", r"^/api/analytics/overview$", lambda c, r: analytics.api_overview(c, r.query), False,
      "Management dashboard KPIs and charts (as_of, period, plant, model, scenario)"),
     ("GET", r"^/api/machines$", lambda c, r: analytics.api_machine_list(c, r.query), False,

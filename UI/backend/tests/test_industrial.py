@@ -34,6 +34,7 @@ sys.path.insert(0, str(BACKEND))
 import app  # noqa: E402
 import adminsession  # noqa: E402
 import predictive  # noqa: E402
+from industrial import rules  # noqa: E402
 from industrial import common, generator, migrate, operations, risk  # noqa: E402
 from industrial import oee_math as om  # noqa: E402
 
@@ -49,6 +50,13 @@ def build_v3(path: Path):
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript((SCHEMA_DIR / "schema.sql").read_text(encoding="utf-8"))
     conn.executescript((SCHEMA_DIR / "seed.sql").read_text(encoding="utf-8"))
+    # Like ingest.py's default historical bulk load (Persons 2, 5, 6): Person 5's
+    # telemetry alert trigger (T-15), if the schema has it, is off during the
+    # load of 2015 history and restored afterwards.
+    alert_trigger = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' "
+                                 "AND name = 'trg_telemetry_check_alert_rules'").fetchone()
+    if alert_trigger:
+        conn.execute("DROP TRIGGER trg_telemetry_check_alert_rules")
     conn.executemany("INSERT INTO machine VALUES (?, ?, ?, ?, ?)", [(m[0], m[1], m[2], m[3], m[4]) for m in MACHINES])
     rows, t = [], datetime(2015, 1, 1, 6)
     k = 0
@@ -71,6 +79,9 @@ def build_v3(path: Path):
                      [(1, "2015-02-15 06:00:00", "comp4"), (4, "2015-03-10 06:00:00", "comp1"),
                       (2, "2015-03-01 06:00:00", "comp2"), (2, "2015-04-01 06:00:00", "comp3")])
     conn.commit()
+    if alert_trigger:
+        conn.execute(alert_trigger[0])
+        conn.commit()
     predictive.ensure_rules(conn)
     conn.close()
 
@@ -93,6 +104,7 @@ class Fixture:
             cls.report = migrate.migrate(cls.db, scenarios=False, log=lambda *a: None)
             cls.report_v5 = migrate.migrate_v5(cls.db, regenerate=False, log=lambda *a: None)
             conn = cls.connect()
+            rules.align_extension_rules(conn)      # as migrate_v6 does next to Person 5's T-13 seed rules
             res = generator.generate(conn, code="test-march", name="Test March", profile="normal", seed=42,
                                      start_day="2015-03-02", end_day="2015-03-31")
             cls.sid = res["scenario_id"]

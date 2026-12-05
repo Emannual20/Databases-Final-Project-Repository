@@ -50,6 +50,8 @@ import predictive
 from industrial import common as industrial_common
 from industrial import routes as industrial_routes
 from industrial.common import BadRequest, NotFound
+from industrial.work_orders import Rejected as WorkOrderRejected
+from industrial import rules as extension_rules
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
@@ -83,6 +85,11 @@ def rows(conn, sql, params=()):
 def one(conn, sql, params=()):
     r = conn.execute(sql, params).fetchone()
     return dict(r) if r else None
+
+
+def ensure_extension_rules(conn) -> int:
+    """The extension's four alert rules, added by rule_code if missing (industrial/rules.py)."""
+    return extension_rules.ensure_extension_rules(conn)
 
 
 def api_health(conn, req):
@@ -442,6 +449,8 @@ AUDIT_ACTION = {
     "/api/maintenance/plans/{id}": ("plan_updated", "maintenance_plan"),
     "/api/scenarios/generate": ("scenario_generated", "operational_scenario"),
     "/api/scenarios/{id}/delete": ("scenario_deleted", "operational_scenario"),
+    "/api/work-orders": ("work_order_created", "work_order"),
+    "/api/work-orders/{id}/status": ("work_order_status_changed", "work_order"),
 }
 
 
@@ -576,6 +585,8 @@ class Handler(BaseHTTPRequestHandler):
                     data = handler(conn, req)
                 finally:
                     conn.close()
+            except WorkOrderRejected as e:          # refused by the input checks or by the database
+                status, data = (HTTPStatus.CONFLICT if e.db_message else HTTPStatus.BAD_REQUEST), e.payload()
             except NotFound as e:
                 status, data = HTTPStatus.NOT_FOUND, {"error": str(e)}
             except BadRequest as e:
@@ -600,14 +611,17 @@ class Handler(BaseHTTPRequestHandler):
         action, entity = AUDIT_ACTION.get(key, (key, None))
         ident = req.args[0] if req.args else None
         if ident is None and isinstance(data, dict):
-            ident = data.get("plan_id") or data.get("scenario_id") or (data.get("plan") or {}).get("plan_id")
+            ident = (data.get("plan_id") or data.get("scenario_id") or data.get("work_order_id")
+                     or (data.get("plan") or {}).get("plan_id"))
         detail = None
         if action == "task_inspected":
             detail = f"inspected={req.body.get('inspected')} date={req.body.get('date')}"
         elif action == "tasks_recorded":
             detail = f"date={req.body.get('date')}"
+        elif action == "work_order_status_changed" and status == HTTPStatus.OK:
+            detail = f"{data.get('before')} -> {data.get('after')}"
         elif status != HTTPStatus.OK and isinstance(data, dict):
-            detail = data.get("error")
+            detail = data.get("db_message") or data.get("error")
         try:
             auth.record(req.admin, action, entity, ident, "ok" if status == HTTPStatus.OK else f"error {int(status)}", detail)
         except sqlite3.Error as e:
@@ -680,6 +694,11 @@ def main() -> int:
                 print(f"Deleted {n} alerts")
             if added := predictive.ensure_rules(conn):
                 print(f"Added {added} default alert rules to alert_rule")
+            elif added := ensure_extension_rules(conn):
+                print(f"Added {added} missing default alert rules to alert_rule (by rule_code)")
+            if overlap := extension_rules.overlapping_baseline_rules(conn):
+                print(f"Warning: other active baseline rules overlap the extension's rules: {overlap}. "
+                      "Run UI/backend/industrial/migrate.py --db <db> --v6 (see industrial/rules.py).")
         finally:
             conn.close()
     except sqlite3.Error as e:

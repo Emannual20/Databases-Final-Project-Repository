@@ -382,3 +382,9 @@ label:has(> [data-admin][disabled]) { cursor: not-allowed; }
 .login-dialog form { display: grid; gap: 10px; }
 .login-dialog .ctx-field input { width: 100%; box-sizing: border-box; }
 .login-msg { min-height: 1.2em; font-size: 13px; color: var(--critical-ink); }
+
+/* Work-order status chips (views/workorders.js); text stays in text inks */
+.chip.wo-requested, .chip.wo-planned { border-color: var(--border); }
+.chip.wo-in_progress, .chip.wo-waiting_parts { background: var(--warning-soft); color: var(--warning-ink); }
+.chip.wo-done, .chip.wo-closed { background: var(--good-soft); color: var(--good-ink); }
+.wo-db-message { white-space: pre-wrap; word-break: break-word; }
