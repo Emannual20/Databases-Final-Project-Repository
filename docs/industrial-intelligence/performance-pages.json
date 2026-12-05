@@ -1,0 +1,96 @@
+{
+  "measured_at": "2026-12-03T19:14:42",
+  "browser": "Chrome (headless, system install)",
+  "viewport": "1440x900",
+  "note": "full page load incl. shell, vendored libraries and data, until no loading placeholder remains",
+  "results": [
+    {
+      "label": "Management overview",
+      "route": "#/overview",
+      "mode": "historical",
+      "median_ms": 785,
+      "min_ms": 736,
+      "max_ms": 947
+    },
+    {
+      "label": "Machine explorer",
+      "route": "#/explorer",
+      "mode": "historical",
+      "median_ms": 629,
+      "min_ms": 597,
+      "max_ms": 640
+    },
+    {
+      "label": "Sensor analytics",
+      "route": "#/sensors",
+      "mode": "historical",
+      "median_ms": 475,
+      "min_ms": 438,
+      "max_ms": 518
+    },
+    {
+      "label": "Lifecycle",
+      "route": "#/lifecycle",
+      "mode": "historical",
+      "median_ms": 315,
+      "min_ms": 292,
+      "max_ms": 317
+    },
+    {
+      "label": "Risk & reliability",
+      "route": "#/risk",
+      "mode": "historical",
+      "median_ms": 613,
+      "min_ms": 567,
+      "max_ms": 637
+    },
+    {
+      "label": "Planning calendar",
+      "route": "#/planning",
+      "mode": "historical",
+      "median_ms": 564,
+      "min_ms": 480,
+      "max_ms": 599
+    },
+    {
+      "label": "Supply network",
+      "route": "#/network",
+      "mode": "historical",
+      "median_ms": 347,
+      "min_ms": 340,
+      "max_ms": 402
+    },
+    {
+      "label": "3D factory",
+      "route": "#/factory3d",
+      "mode": "simulation",
+      "median_ms": 448,
+      "min_ms": 444,
+      "max_ms": 454
+    },
+    {
+      "label": "States & OEE (7 days)",
+      "route": "#/oee",
+      "mode": "simulation",
+      "median_ms": 959,
+      "min_ms": 948,
+      "max_ms": 1027
+    },
+    {
+      "label": "Database analytics",
+      "route": "#/database",
+      "mode": "historical",
+      "median_ms": 418,
+      "min_ms": 404,
+      "max_ms": 431
+    },
+    {
+      "label": "Original map + check-in",
+      "route": "#/",
+      "mode": "historical",
+      "median_ms": 333,
+      "min_ms": 329,
+      "max_ms": 354
+    }
+  ]
+}

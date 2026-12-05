@@ -1,23 +1,66 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MachineX — RICE &amp; SHINE</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/tabulator/tabulator.min.css">
+  <link rel="stylesheet" href="vendor/vis-timeline/vis-timeline-graph2d.min.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="app.css">
+  <!-- Libraries are served locally (UI/frontend/vendor, see THIRD_PARTY.md): no CDN, works offline. -->
+  <script src="vendor/echarts/echarts.min.js" defer></script>
+  <script src="vendor/vis-timeline/vis-timeline-graph2d.min.js" defer></script>
+  <script src="vendor/cytoscape/cytoscape.min.js" defer></script>
+  <script src="vendor/fullcalendar/index.global.min.js" defer></script>
+  <script src="vendor/tabulator/tabulator.min.js" defer></script>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js",
+                   "three/addons/": "./vendor/three/addons/" } }
+  </script>
 </head>
 <body>
-  <header class="topbar">
-    <a href="#/" class="brand">MachineX</a>
-    <nav class="menu">
-      <a href="#/" data-nav="map">🏠 Sites map</a>
-    </nav>
-    <span id="status" class="status">● connecting…</span>
-    <a href="#/view" data-nav="view" class="btn view-btn">📋 View</a>
-  </header>
+  <div class="shell" id="shell">
+    <aside class="sidenav" id="sidenav" aria-label="Main navigation">
+      <div class="sidenav-head">
+        <a href="#/overview" class="brand"><span class="brand-mark">MX</span><span class="brand-text">MachineX<small>Industrial intelligence</small></span></a>
+        <button class="icon-btn collapse-btn" id="collapse" aria-label="Collapse navigation" title="Collapse navigation">«</button>
+      </div>
+      <nav class="navlist">
+        <p class="nav-group">Overview</p>
+        <a href="#/overview" data-nav="overview"><span class="ni">▦</span><span class="nt">Management overview</span></a>
+        <a href="#/reports" data-nav="reports"><span class="ni">▤</span><span class="nt">Reports</span></a>
+        <p class="nav-group">Plant floor</p>
+        <a href="#/" data-nav="map"><span class="ni">⌖</span><span class="nt">Factory map &amp; check-in</span></a>
+        <a href="#/explorer" data-nav="explorer"><span class="ni">☰</span><span class="nt">Machine explorer</span></a>
+        <a href="#/factory3d" data-nav="factory3d"><span class="ni">◈</span><span class="nt">3D factory</span></a>
+        <a href="#/network" data-nav="network"><span class="ni">⋔</span><span class="nt">Supply network</span></a>
+        <p class="nav-group">Maintenance analytics</p>
+        <a href="#/sensors" data-nav="sensors"><span class="ni">∿</span><span class="nt">Sensor analytics</span></a>
+        <a href="#/predictive" data-nav="predictive"><span class="ni">✓</span><span class="nt">Predictive maintenance</span></a>
+        <a href="#/lifecycle" data-nav="lifecycle"><span class="ni">↦</span><span class="nt">Machine lifecycle</span></a>
+        <a href="#/risk" data-nav="risk"><span class="ni">⚠</span><span class="nt">Risk &amp; reliability</span></a>
+        <a href="#/planning" data-nav="planning"><span class="ni">▣</span><span class="nt">Maintenance planning</span></a>
+        <p class="nav-group">Operations</p>
+        <a href="#/oee" data-nav="oee"><span class="ni">◔</span><span class="nt">Machine states &amp; OEE</span></a>
+        <a href="#/scenarios" data-nav="scenarios"><span class="ni">⚙</span><span class="nt">Operational scenarios</span></a>
+        <p class="nav-group">Data</p>
+        <a href="#/database" data-nav="database"><span class="ni">⛁</span><span class="nt">Database analytics</span></a>
+        <a href="#/view" data-nav="view"><span class="ni">≡</span><span class="nt">Classic list view</span></a>
+      </nav>
+      <div class="sidenav-foot">
+        <span id="status" class="status">● connecting…</span>
+      </div>
+    </aside>
 
-  <main id="view"></main>
-
+    <div class="workspace">
+      <header class="ctxbar" id="ctxbar" aria-label="Shared selection"></header>
+      <div class="crumbs" id="crumbs"></div>
+      <main id="view" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -2,11 +2,13 @@
 // and by the report view (right column).
 import { getJSON } from "./api.js";
 import { esc, fmt, table, loading, errorBox, MACHINE_TYPES } from "./ui.js";
+import { getDay } from "./state.js";
 
 export async function loadMachineInto(el, machineId) {
   el.innerHTML = loading;
   try {
-    const d = await getJSON(`/api/machines/${machineId}`);
+    // as_of: statistics only use data up to the selected morning (no future data).
+    const d = await getJSON(`/api/machines/${machineId}?as_of=${encodeURIComponent(getDay())}`);
     el.innerHTML = machineDetailHTML(d);
   } catch (e) {
     el.innerHTML = errorBox(e);
@@ -18,7 +20,14 @@ export function machineDetailHTML(d) {
   const color = MACHINE_TYPES[m.model]?.color ?? "#888";
   return `
     <h2 class="detail-title"><span class="swatch" style="background:${color}"></span>${esc(m.machine_name)}</h2>
-    <p class="hint">${esc(m.plant_city)} · machine #${m.machine_id}</p>
+    <p class="hint">${esc(m.plant_city)} · machine #${m.machine_id}${d.as_of ? ` · data up to ${esc(d.as_of)}` : ""}</p>
+    <div class="detail-links">
+      <a class="btn small" href="#/machine/${m.machine_id}">Full machine page</a>
+      <a class="btn small" href="#/machine/${m.machine_id}/sensors">Sensor charts</a>
+      <a class="btn small" href="#/machine/${m.machine_id}/lifecycle">Lifecycle</a>
+      <a class="btn small" href="#/machine/${m.machine_id}/risk">Risk</a>
+      <a class="btn small" href="#/machine/${m.machine_id}/states">States &amp; OEE</a>
+    </div>
 
     <h3>Machine</h3>
     ${table(["Field", "Value"], [

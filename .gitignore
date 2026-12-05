@@ -1,0 +1,12 @@
+# Root ignore file (MachineX-schema/ keeps its own). Databases never go into Git.
+__pycache__/
+*.pyc
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+.venv/
+.env
+test-results/
+playwright-report/

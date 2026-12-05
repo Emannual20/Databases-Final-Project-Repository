@@ -1,12 +1,37 @@
 // The technicians' daily tasks: loading the report, drawing a task card,
 // and the "inspected" checkbox. Used by the map page and the floor view.
-import { postJSON } from "./api.js";
+import { getJSON, postJSON } from "./api.js";
 import { esc } from "./ui.js";
 
-// Runs the predictive algorithm for that morning (safe to repeat) and
-// returns the daily report.
+// READ-ONLY: the tasks already recorded for that morning. Opening a page
+// never writes to the database (fix for the audited POST-on-view defect).
 export function loadReport(day) {
+  return getJSON(`/api/daily-report?date=${encodeURIComponent(day)}`);
+}
+
+// READ-ONLY: what the 06:00 predictive check would record that morning.
+export function previewReport(day) {
+  return getJSON(`/api/daily-report/preview?date=${encodeURIComponent(day)}`);
+}
+
+// EXPLICIT write: runs the predictive algorithm for that morning (safe to
+// repeat) and records its tasks. Only called from the "Record tasks" button.
+export function recordReport(day) {
   return postJSON("/api/daily-report/generate", { date: day });
+}
+
+export function recordBarHTML(preview) {
+  if (!preview) return "";
+  const n = preview.new_tasks.length;
+  if (!n && !preview.older_open_tasks_to_recheck) {
+    return `<div class="record-bar"><span class="chip low">✓ Check-in up to date</span>
+      <span class="hint">The 06:00 predictive check finds nothing new to record.</span></div>`;
+  }
+  return `<div class="record-bar notice warn">
+      <span><strong>${n} new task${n === 1 ? "" : "s"}</strong> found by the 06:00 predictive check, not recorded yet${
+        preview.older_open_tasks_to_recheck ? `; ${preview.older_open_tasks_to_recheck} older open task(s) to re-check` : ""}.</span>
+      <button class="btn primary small" id="record-tasks" data-admin="Administrator access required to record tasks.">Record tasks</button>
+      <span class="hint">Viewing never writes; this button does.<span class="public-hint"> Public demo: an administrator records tasks.</span></span></div>`;
 }
 
 const CLOSED_TEXT = {
@@ -15,11 +40,27 @@ const CLOSED_TEXT = {
   normal: "Closed automatically: readings back to normal",
 };
 
+const LOCK_TEXT = {
+  fixed: "closed automatically later (component replaced)",
+  normal: "closed automatically later (readings back to normal)",
+  inspected: "ticked as inspected on a later morning",
+  closed: "closed later",
+};
+
 export function taskCardHTML(t, { showMachine = true } = {}) {
   const pending = t.state === "pending";
-  const tickable = pending || t.state === "inspected";
-  const check = tickable
+  // A task that is pending on this morning but was closed on a later one
+  // must not be ticked here: that would overwrite the later record (D-09).
+  const locked = pending && t.locked;
+  const tickable = !locked && (pending || t.state === "inspected");
+  const lockNote = locked
+    ? `<p class="task-meta hint task-locked">🔒 Open on this morning; ${esc(LOCK_TEXT[t.locked] ?? "closed later")} on ${esc((t.closed_later ?? "").slice(0, 10))}. Not tickable here, so the later record is kept.</p>`
+    : "";
+  const check = locked
+    ? `<span class="task-auto" title="${esc(LOCK_TEXT[t.locked] ?? "")}">🔒</span>`
+    : tickable
     ? `<input type="checkbox" class="task-check" data-alert-id="${t.alert_id}"
+              data-admin="Administrator access required to record this inspection."
               ${t.state === "inspected" ? "checked" : ""}
               aria-label="Mark ${esc(t.machine.machine_name)} as inspected">`
     : `<span class="task-auto" title="${esc(CLOSED_TEXT[t.state])}">✔</span>`;
@@ -37,6 +78,8 @@ export function taskCardHTML(t, { showMachine = true } = {}) {
           <span class="badge ${t.kind}">${t.kind === "maintenance" ? "Maintenance" : "Inspection"}</span>
         </div>
         <p class="task-problem">${esc(t.problem)}</p>
+        ${evidenceHTML(t)}
+        ${lockNote}
         ${pending ? `
           <p class="task-label">Prepare</p>
           <ul class="task-prepare">${t.prepare.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
@@ -49,6 +92,17 @@ export function taskCardHTML(t, { showMachine = true } = {}) {
 }
 
 // Wire every checkbox under root. onChanged() runs after a successful save.
+// The numbers behind the task (backend: industrial/thresholds.py, rule from alert_rule).
+function evidenceHTML(t) {
+  const e = t.evidence;
+  if (!e || e.boundary == null) return "";
+  const op = { ">=": "≥", ">": ">", "<=": "≤", "<": "<" }[e.operator] || e.operator;
+  const f = (v) => (v == null ? "—" : Number(v).toFixed(2));
+  return `<p class="task-evidence">24 h average <strong>${f(e.recent_24h)}</strong> vs ${e.direction} threshold <strong>${f(e.boundary)}</strong>
+    (7-day baseline ${f(e.baseline_7d)}, rule ${esc(e.rule_code)} ${op} ${e.threshold_pct > 0 ? "+" : ""}${e.threshold_pct} %)
+    · <a href="#/machine/${t.machine.machine_id}/ranges">sensor ranges →</a></p>`;
+}
+
 export function bindCheckboxes(root, day, onChanged) {
   root.querySelectorAll(".task-check").forEach((box) => {
     box.addEventListener("change", async () => {

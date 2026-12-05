@@ -2,6 +2,8 @@
 
 The MachineX web interface: a daily check-in list of the machines technicians should visit, which comes from a predictive maintenance algorithm, plus a map of the sites, a factory-floor view and a list view. It is the **frontend → Python backend → `machinex.db`** link. The look is still plain and will be improved later.
 
+> **Industrial intelligence extension (local branch `feature/industrial-intelligence`):** nine further modules (management overview, sensor analytics, lifecycle, machine explorer, risk & reliability, planning calendar, supply network, 3D factory, states & OEE) on a v4 development copy of the database. The screens below are kept unchanged. See [`docs/industrial-intelligence/README.md`](../docs/industrial-intelligence/README.md) for how to run, test and read it.
+
 ```
 UI/
 ├── instructions.md        step-by-step guide for running it (for anyone)
@@ -99,7 +101,7 @@ Every machine on every morning from 9 Jan to 31 Dec 2015 (35,700 machine-days). 
 | pressure +15 % | 100 % | 22 % | 95 % |
 | vibration +15 % | 99 % | 27 % | 99 % |
 
-On the demo morning (31 March 2015) it raises 6 maintenance and 8 inspection tasks. **All 6 maintenance machines fail on the predicted component the next morning**, including Machining Centre 3 in Warendorf (comp2 and comp4).
+On the demo morning (31 March 2015) it raises 6 maintenance and 8 inspection tasks. **All 6 maintenance machines fail on the predicted component the next morning**, including Machining Centre 3 in Gütersloh (comp2 and comp4).
 
 Inspections are the drifts without the error, so their hit rate is below the "any drift" column. They are early warnings, not certainties.
 

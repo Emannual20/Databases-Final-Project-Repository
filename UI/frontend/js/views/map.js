@@ -3,17 +3,19 @@
 import { getJSON } from "../api.js";
 import { esc, loading, errorBox } from "../ui.js";
 import { getDay, setDay, shiftDay, prettyDay, FIRST_DAY, LAST_DAY } from "../state.js";
-import { loadReport, taskCardHTML, bindCheckboxes } from "../tasks.js";
+import { loadReport, previewReport, recordReport, recordBarHTML, taskCardHTML, bindCheckboxes } from "../tasks.js";
 
-// Site positions (real coordinates) and where each label card sits on the
-// map, in SVG units. The four NRW plants are only a few km apart, so their
-// cards are spread out to the left with a line to the real location.
-const SITES = {
-  Ahlen:     { lat: 51.763, lon: 7.891,  card: { x: -200, y: 222 } },
-  Warendorf: { lat: 51.951, lon: 7.987,  card: { x: -200, y: 160 } },
-  Beckum:    { lat: 51.755, lon: 8.041,  card: { x: -200, y: 284 } },
-  Soest:     { lat: 51.571, lon: 8.106,  card: { x: -200, y: 346 } },
-  Lauingen:  { lat: 48.571, lon: 10.429, card: { x: 290,  y: 470 } },
+// Site positions come from the API (/api/plants -> table plant_location,
+// city-level coordinates keyed by plant_id). Only the label-card placement
+// is layout, in SVG units, keyed by plant_id: the Rhine pair (Düsseldorf,
+// Cologne) gets cards on the left, the eastern pair (Gütersloh, Bielefeld)
+// and Frankfurt on the right, each with a line to the real location.
+const CARD_POS = {
+  1: { x: -200, y: 262 },   // Düsseldorf
+  4: { x: -200, y: 330 },   // Cologne
+  3: { x: 228,  y: 168 },   // Bielefeld
+  2: { x: 228,  y: 232 },   // Gütersloh
+  5: { x: 228,  y: 420 },   // Frankfurt
 };
 const CARD_W = 160, CARD_H = 50;
 
@@ -63,9 +65,16 @@ export async function renderMap(root) {
     const day = getDay();
     daily.querySelector(".daily-tasks")?.classList.add("busy");
     try {
-      const report = await loadReport(day);
+      const [report, preview] = await Promise.all([loadReport(day), previewReport(day).catch(() => null)]);
       if (!document.body.contains(daily) || getDay() !== day) return;   // user moved on
       renderDaily(daily, report, refresh, plants);
+      daily.querySelector(".daily-head").insertAdjacentHTML("beforeend", recordBarHTML(preview));
+      const rec = daily.querySelector("#record-tasks");
+      if (rec) rec.onclick = async () => {
+        rec.disabled = true;
+        try { await recordReport(day); } catch (e) { alert(`Could not record: ${e.message}`); }
+        refresh();
+      };
       drawMap(svg, plants, pendingByPlant(report));
     } catch (e) {
       daily.innerHTML = errorBox(e);
@@ -128,10 +137,9 @@ function drawMap(svg, plants, pending) {
   const outline = GERMANY.map(([la, lo]) => project(la, lo).map((n) => n.toFixed(1)).join(",")).join(" ");
 
   const sites = plants.map((p) => {
-    const s = SITES[p.city];
-    if (!s) return "";
-    const [x, y] = project(s.lat, s.lon);
-    const c = s.card;
+    if (p.latitude == null || p.longitude == null) return "";
+    const [x, y] = project(p.latitude, p.longitude);
+    const c = CARD_POS[p.plant_id] ?? { x: 228, y: 480 + 60 * p.plant_id };
     // Draw the connecting line from whichever side of the card faces the dot.
     const lx = c.x + CARD_W < x ? c.x + CARD_W : c.x;
     const ly = c.y + CARD_H / 2;

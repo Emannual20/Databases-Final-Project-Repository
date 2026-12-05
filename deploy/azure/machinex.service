@@ -1,0 +1,49 @@
+# /etc/systemd/system/machinex.service
+# MachineX (Python standard library HTTP server + SQLite), behind nginx.
+# The backend listens on 127.0.0.1 only; nginx adds HTTPS. Public read-only demo;
+# writes need an administrator session (accounts: sudo machinex-admin ...).
+[Unit]
+Description=MachineX industrial intelligence (Python + SQLite, behind nginx)
+After=network-online.target
+Wants=network-online.target
+# A broken configuration must not restart forever: at most 5 starts in 5 min,
+# then the unit stays "failed" until an administrator fixes and restarts it.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=machinex
+Group=machinex
+WorkingDirectory=/opt/machinex/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+# Public deployment guards (built-in scenarios undeletable, extra scenarios capped)
+Environment=MACHINEX_PUBLIC=1
+ExecStart=/usr/bin/python3 /opt/machinex/current/UI/backend/app.py --host 127.0.0.1 --port 8010 --db /var/lib/machinex/machinex.db --auth-db /var/lib/machinex/machinex-auth.db
+Restart=on-failure
+RestartSec=5
+
+# Resources: the VM has ~0.8 GB RAM and also runs BuddyBikes. If MachineX ever
+# exceeds its share, only MachineX is killed (and restarted), never BuddyBikes.
+MemoryHigh=350M
+MemoryMax=500M
+TasksMax=128
+
+# Hardening: read-only system and code, writable only the data directory.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/machinex
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

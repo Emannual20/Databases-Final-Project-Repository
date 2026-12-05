@@ -93,7 +93,7 @@ When you have checked the machine, **tick the box** ☑️. Ticked tasks turn gr
 The data is from 2015, so use **◀ ▶** or the calendar to pick the day. It starts on **31 March 2015**.
 
 **🗺️ The map (right side of the first screen)**
-You see a map of Germany with the 5 factories. The coloured circle on a factory shows how many tasks are open there. Click a factory's white box, for example **Warendorf**.
+You see a map of Germany with the 5 factories. The coloured circle on a factory shows how many tasks are open there. Click a factory's white box, for example **Gütersloh**.
 
 **🏭 The factory floor**
 Each coloured square is one machine. Same colour = same kind of machine (the legend at the top tells you which). A red **!** or yellow **?** on a square means that machine is on today's check-in list. Click a square and a panel slides in with its tasks and **everything** about that machine. Click **✕ Close** (or press **Esc**) to close it.
