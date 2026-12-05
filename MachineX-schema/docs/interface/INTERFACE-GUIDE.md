@@ -102,4 +102,13 @@ The earlier `serve.py` (T-09) already turned every query into a form. It is kept
 
 ## 6. Relation to the extended MachineX application
 
-The extended application deployed for the course demo (industrial dashboard, 2D and 3D factory floor, planning calendar) is a separate code base. It uses the same `work_order` table, the same status trigger and the same Q7 rule for its own work-order view, through the same statements as `work_orders.sql`. This repository's acceptance is the Datasette interface described here.
+The extended MachineX application (`UI/`, started with `python UI/backend/app.py`, see `docs/industrial-intelligence/README.md`) carries the same Person 7 functions without copying them:
+
+| Function | Datasette interface | Extended application |
+|---|---|---|
+| Query forms | canned queries from `queries.sql` (`load_queries`) | Database analytics › Official query forms: `UI/backend/industrial/official_queries.py` imports `serve.py`'s `load_queries` and `interface/validation.py` |
+| Work orders | `/-/work-orders` (plugin, `work_orders.sql`) | Maintenance analytics › Work orders: `UI/backend/industrial/work_orders.py` loads the same `work_orders.sql` |
+| Status rules | Person 5's trigger | the same trigger (migration `006` installs it on the application's database copy if missing) |
+| Input checks | `interface/validation.py` | the same module |
+
+The application runs on its own migrated copy of `machinex.db`; Q1 with `as_of = 2015-03-31 06:00:00` and an empty plant returns the same rows in both (verified from a fresh clone, `docs/interface/MACHINEX-P7-INTEGRATION-REPORT.md` section 10). The group's acceptance command stays `uv run python serve.py --open`.
