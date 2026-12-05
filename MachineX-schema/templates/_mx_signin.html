@@ -1,0 +1,5 @@
+{% if can_write %}
+<p class="message-info">Signed in: you can create and change work orders. Every change is checked by the database.</p>
+{% else %}
+<p class="mx-readonly"><strong>Read-only.</strong> You can look at every work order and query. To create or change work orders, open the one-time sign-in link that <code>serve.py</code> printed in the terminal (with <code>--open</code> it is opened for you).</p>
+{% endif %}

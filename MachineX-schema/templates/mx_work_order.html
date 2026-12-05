@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{# templates/mx_work_order.html | Owner: Person 7 (T-18). One work order and its status form.
+   Which moves are allowed is asked from the database (Person 5's trigger),
+   not decided here; see interface/work_orders.py legal_next_statuses(). #}
+{% block title %}Work order #{{ order.work_order_id }} | MachineX{% endblock %}
+{% block extra_head %}{% include "_mx_style.html" %}{% endblock %}
+{% block body_class %}mx-work-order{% endblock %}
+{% block crumbs %}<p class="crumbs"><a href="{{ urls.instance() }}">home</a> / <a href="{{ urls.database('machinex') }}">machinex</a> / <a href="{{ urls.path('/-/work-orders') }}">work orders</a></p>{% endblock %}
+
+{% block content %}
+<h1>Work order #{{ order.work_order_id }}: <span class="mx-status mx-status-{{ order.status }}">{{ order.status }}</span></h1>
+
+{% if created %}<p class="message-info" role="status"><strong>Work order #{{ order.work_order_id }} was created</strong> with status <strong>{{ order.status }}</strong>. It is saved in machinex.db; reload this page or open <a href="{{ urls.database('machinex') }}/wo2_work_order?work_order_id={{ order.work_order_id }}">WO2</a> to read it back from the database.</p>{% endif %}
+{% if moved %}<p class="message-info" role="status"><strong>Status changed:</strong> <span class="mx-path">{{ moved.replace('-', ' → ') }}</span>. The database accepted the change.</p>{% endif %}
+{% if error %}
+<div class="mx-messages" role="alert">
+  <p class="message-error"><strong>The work order could not be updated.</strong> {{ error }}</p>
+  {% if db_message %}
+  <p>Database rejection: <span class="mx-db-message">{{ db_message }}</span></p>
+  <p class="mx-note">{{ explanation }}</p>
+  {% endif %}
+  <p class="mx-note">The work order is unchanged: it is still <strong>{{ order.status }}</strong>.</p>
+</div>
+{% endif %}
+{% include "_mx_signin.html" %}
+
+<dl class="mx-grid">
+  <dt>Title</dt><dd>{{ order.title }}</dd>
+  <dt>Description</dt><dd>{{ order.description or "none" }}</dd>
+  <dt>Machine</dt><dd>{{ order.machine_name }} (id {{ order.machine_id }}), {{ order.machine_type }} · <a href="{{ urls.database('machinex') }}/q2_machine_history?machine_id={{ order.machine_id }}&amp;as_of={{ order.requested_ts|urlencode }}">Q2 history</a></dd>
+  <dt>Plant</dt><dd>{{ order.plant }}</dd>
+  <dt>Technician</dt><dd>{% if order.technician %}{{ order.technician }} ({{ order.technician_specialty }}){% else %}not assigned yet{% endif %}</dd>
+  <dt>Raised from</dt><dd>{{ "alert #" ~ order.alert_id if order.request_source == 'alert' else "operator report" }}</dd>
+  <dt>Requested</dt><dd>{{ order.requested_ts }}</dd>
+  <dt>Planned</dt><dd>{{ order.planned_ts or "not yet" }}</dd>
+  <dt>Started</dt><dd>{{ order.started_ts or "not yet" }}</dd>
+  <dt>Completed</dt><dd>{{ order.completed_ts or "not yet" }}</dd>
+  <dt>Closed</dt><dd>{{ order.closed_ts or "not yet" }}</dd>
+  <dt>Technician note</dt><dd>{{ order.technician_note or "none" }}</dd>
+</dl>
+
+{% if not trigger %}
+<p class="message-warning">The status-transition trigger (Person 5, T-14) is not in this database: illegal moves would not be refused.</p>
+{% endif %}
+
+{% if order.status == 'closed' %}
+<p class="message-info">This work order is <strong>closed</strong>, the last status. The database refuses every further change.</p>
+{% endif %}
+
+<form method="post" action="{{ urls.path('/-/work-orders/' ~ order.work_order_id ~ '/status') }}">
+<input type="hidden" name="csrftoken" value="{{ csrftoken() }}">
+<fieldset class="mx-box"{% if not can_write %} disabled{% endif %}><legend>Change status</legend>
+  <p class="mx-field{% if field == 'status' %} mx-field-error{% endif %}">
+    <label for="status">New status</label>
+    <select id="status" name="status" aria-describedby="status-help">
+      {% if allowed %}<optgroup label="Allowed by the database from {{ order.status }}">
+        {% for s in allowed %}<option value="{{ s }}"{% if form.status == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+      </optgroup>{% endif %}
+      {% if refused %}<optgroup label="Refused by the database (choose one to see its message)">
+        {% for s in refused %}<option value="{{ s }}"{% if form.status == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+      </optgroup>{% endif %}
+    </select>
+    <span class="mx-help" id="status-help">From <strong>{{ order.status }}</strong> the trigger allows: {{ allowed|join(", ") or "nothing" }}.</span>
+  </p>
+  <p class="mx-field{% if field == 'event_ts' %} mx-field-error{% endif %}">
+    <label for="event_ts">When (data time)</label>
+    <input type="text" id="event_ts" name="event_ts" value="{{ form.event_ts or last_ts }}" aria-describedby="event-help">
+    <span class="mx-help" id="event-help">YYYY-MM-DD HH:MM:SS. Used as planned, started, completed or closed time. It may not be earlier than the request ({{ order.requested_ts }}).</span>
+  </p>
+  <p class="mx-field{% if field == 'technician_id' %} mx-field-error{% endif %}">
+    <label for="technician_id">Technician</label>
+    <select id="technician_id" name="technician_id" aria-describedby="wo-tech-help">
+      <option value="">{% if order.technician %}keep {{ order.technician }}{% else %}choose (needed for planned){% endif %}</option>
+      {% for t in technicians %}<option value="{{ t.technician_id }}"{% if form.technician_id|string == t.technician_id|string %} selected{% endif %}>{{ t.technician }}: {{ t.specialty }}, {{ t.assignment }}</option>{% endfor %}
+    </select>
+    <span class="mx-help" id="wo-tech-help">Used when moving to planned. Only technicians covering {{ order.plant }} (Q7).</span>
+  </p>
+  <p class="mx-field{% if field == 'technician_note' %} mx-field-error{% endif %}">
+    <label for="technician_note">Technician note</label>
+    <textarea id="technician_note" name="technician_note" rows="2" maxlength="2000" aria-describedby="note-help">{{ form.technician_note or '' }}</textarea>
+    <span class="mx-help" id="note-help">Needed for done (a CHECK constraint refuses done without a note).</span>
+  </p>
+  <p><input type="submit" value="Change status"{% if not can_write %} disabled title="Sign in to change work orders"{% endif %}></p>
+</fieldset>
+</form>
+{% endblock %}
