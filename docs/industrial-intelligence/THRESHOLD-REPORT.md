@@ -136,7 +136,7 @@ Tests confirm the following:
 | Team schema tests | **90 OK** | **90 OK** |
 | Browser e2e (`tools/e2e`) | **12 OK** (OEE, 3D WebGL click, simulation, planning, dark theme, no DB writes) | — |
 | Smoke | — | **27/27** on the VM and over the internet |
-| Remote real browser (`tools/deploy/browser_remote.py … direct`) | — | **6/6** over the public internet, incl. new test_6 |
+| Remote real browser check | — | **6/6** over the public internet, incl. new test_6 |
 
 New tests (`test_thresholds.py`) cover:
 * fixtures;
@@ -169,7 +169,7 @@ All existing suites pass. OEE, 3D, simulation, planning, alert lifecycle, public
 
 ## 20. Azure deployment
 
-Updated with the existing architecture: same VM, same nginx and HTTPS, public link-only access (unchanged), backend on 127.0.0.1:8010 only, no new Azure resources. Only `machinex` was restarted; BuddyBikes still answers 200.
+Updated with the existing architecture: same VM, same nginx and HTTPS, public link-only access (unchanged), backend on a loopback-only port, no new Azure resources. Only `machinex` was restarted; the other application on the host still answers 200.
 
 ## 21. Remote URL
 
@@ -185,13 +185,12 @@ https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/ (for example 
 
 ## 24. Remote deployed version
 
-`/opt/machinex/current → /opt/machinex/releases/9344f34`
+release `9344f34`
 
 ## 25. Backup and rollback
 
 * **Local:** tag `checkpoint/pre-thresholds-313123a`; Git history.
-* **Azure:** DB backups `machinex-20261203T234928Z.db.gz` (before any change) and `machinex-20261204T000654Z.db.gz` (taken by the release script) in `/var/lib/machinex/backups/`. Source archive `/var/lib/machinex/release-313123a-20261203T234937Z.tgz`. The old release directory `/opt/machinex/releases/313123a` is kept.
-* **Rollback:** `sudo ln -sfn /opt/machinex/releases/313123a /opt/machinex/current && sudo systemctl restart machinex` (no DB change needed: the feature wrote nothing).
+* **Azure:** a database backup and the previous release were kept; rollback switches back to the previous release (no DB change needed: the feature wrote nothing). Server procedure: owner's private runbook.
 
 ## 26. Remaining limitations
 

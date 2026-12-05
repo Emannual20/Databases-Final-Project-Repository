@@ -4,7 +4,7 @@ Read-only deployment smoke test (standard library only). Sends GET requests, plu
 two anonymous POSTs aimed at a task that does not exist (alert 999999): they must
 be refused before any handler runs, and could not write even if they were not.
 
-    python3 tools/deploy/smoke.py app  BASE   e.g. http://127.0.0.1:8010/  or  https://localhost/machinex/ --insecure-host H
+    python3 tools/deploy/smoke.py app  BASE   e.g. http://127.0.0.1:8002/  or  https://localhost/machinex/ --insecure-host H
     python3 tools/deploy/smoke.py auth BASE   every page, asset and API path must answer 401 without a login
 
 `app` checks the security policy (public read-only, administrator-only writes,

@@ -26,7 +26,7 @@ One new observation needs the owner's attention (§25, N-4): The earlier alterna
 | Material | Location | State |
 |---|---|---|
 | Approved project (T-10 revision, 2 Dec 2026) | `main` @ `c2a94c5` | read only |
-| Reference folder | `OneDrive …\Desktop\Databases-Final-Project-Repository-main` | equal to `c2a94c5` ignoring CRLF; read only |
+| Reference folder | `group reference copy (Databases-Final-Project-Repository-main)` | equal to `c2a94c5` ignoring CRLF; read only |
 | Rayan's UI | `Databases-Final-Project-Repository` @ `d3adbe3` (`feature/ui-predictive-maintenance`), clean | read only |
 | Specification | `MachineX-schema/README.md`, `docs/` (charter, backlog, data contract, story, case brief), `schema.sql`, `seed.sql`, `queries.sql`, `tests/` | synced into the branch from `c2a94c5` unchanged |
 | City coordinates | Wikipedia (Gütersloh), OSM wiki and latlong.net (Bielefeld), GeoDatos and Nations Online (Frankfurt), Wikipedia (Düsseldorf, Cologne) | city-centre values, WGS84 |
@@ -205,7 +205,7 @@ Extended-application benchmarks, v5, server 127.0.0.1:8002, median of 5 after wa
 | N-1 | Found during the walkthrough: with the approved cities, the geographic network drew Gütersloh under Bielefeld (18 km apart) | Fixed: to-scale projection, overlapping nodes nudged apart along their true bearing; note says so; verified in the browser |
 | N-2 | Found: plant 2, 7 d showed 1 recorded failure (historical) and 0 failure stops (simulated). Failure 398 is at exactly the as_of reading | Both conventions kept (historical `ts ≤ as_of`; simulated stop counted when it starts before as_of, else its duration would be future data); API `failures_at_as_of_boundary` + page note; regression test |
 | N-3 | Found: empty waiting means displayed "0 min" | Fixed: shown as "—" |
-| N-4 | The earlier alternative implementation's worktree `C:\Users\HP\Documents\GitHub\MachineX-industrial-intelligence-local` and branch `feature/industrial-intelligence-local` no longer exist; its `.git/worktrees` metadata was removed at about 20:21 local (19:21 UTC). This session ran no command between 19:18 and 19:57 UTC. Commit `b4c3132` is still in the object store but no ref points to it, so a future `git gc` could eventually delete it | Not touched (outside authorized scope). The owner can preserve it with `git branch feature/industrial-intelligence-local b4c3132` in Rayan's checkout if that was not intentional |
+| N-4 | The earlier alternative implementation's worktree `<local folder MachineX-industrial-intelligence-local>` and branch `feature/industrial-intelligence-local` no longer exist; its `.git/worktrees` metadata was removed at about 20:21 local (19:21 UTC). This session ran no command between 19:18 and 19:57 UTC. Commit `b4c3132` is still in the object store but no ref points to it, so a future `git gc` could eventually delete it | Not touched (outside authorized scope). The owner can preserve it with `git branch feature/industrial-intelligence-local b4c3132` in Rayan's checkout if that was not intentional |
 | N-5 | Port 8001 (earlier alternative implementation) is not running | Not started (out of scope) |
 | — | Alert 8 in `machinex-dev.db` (and copied into v5): auto-closed as fixed on 1 Apr, reopened by two clicks at 19:10:55/57 on 8002 (D-09 mechanism, before the guard). The intended state cannot be established | Left as is for review; the guard now prevents a repeat |
 | — | Alerts 31–34 in Rayan's runtime DB (written by port 8000 at 19:32) | Not deleted (prohibited); owner's decision |
@@ -276,7 +276,7 @@ These are judgements, not measurements.
 | `machinex-dev-pre-alignment.db` | `e8bfd7c2…` (backup, not overwritten) |
 | `machinex-dev-v5.db` (current) | `e6b63e08…`, unchanged by the whole browser walkthrough |
 | Branch and commits | `feature/industrial-intelligence-aligned`: `8d9084b` (sync approved files), `ae72754` (corrections), final commit of this pass |
-| Database path | `C:\Users\HP\AppData\Local\MachineX\machinex-dev-v5.db` |
+| Database path | `%LOCALAPPDATA%\MachineX\machinex-dev-v5.db` |
 
 ## 32. Running application URL
 

@@ -21,8 +21,16 @@ except the work orders and query forms, which carry Person 7's official items.
 | [integration-notes.md](integration-notes.md) | How this fits the teammates' backlog items, known limitations |
 | [THRESHOLD-REPORT.md](THRESHOLD-REPORT.md) | Sensor operating ranges and anomaly thresholds (alert_rule) |
 | [SECURITY-REPORT.md](SECURITY-REPORT.md) | Public read-only mode, administrator sign-in, CSRF, audit log |
-| [DEPLOYMENT-REPORT.md](DEPLOYMENT-REPORT.md) | Azure VM deployment |
 | [ALIGNMENT-REPORT.md](ALIGNMENT-REPORT.md), [FINAL-REPORT.md](FINAL-REPORT.md) | Earlier development reports (history) |
+
+## Live demonstration
+
+MachineX Industrial Intelligence is available through a public read-only
+demonstration: https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/
+
+The hosted demonstration is optional. The project can also be installed and run
+locally using the setup instructions below. Administrative functionality is
+restricted to authorized users.
 
 ## Run it from a fresh clone
 
@@ -54,8 +62,7 @@ uv run --project MachineX-schema python UI/backend/app.py --port 8002 --db machi
 * The extended application starts in **public read-only mode** with no
   administrator. To create work orders locally, create an account in the
   local auth database: `python UI/backend/admin_cli.py --auth-db machinex-app-auth.db set-password <name>` (hidden prompt)
-  (see [SECURITY-REPORT.md](SECURITY-REPORT.md)); on Azure the owner uses
-  `machinex-admin set-password <name>`.
+  (see [SECURITY-REPORT.md](SECURITY-REPORT.md)).
 * `machinex-app.db` and `machinex-app-auth.db` are local files: never commit them.
 
 ## Tests

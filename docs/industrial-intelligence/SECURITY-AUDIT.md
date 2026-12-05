@@ -1,6 +1,6 @@
 # MachineX security audit (before any change)
 
-_4 Dec 2026. Local `4e3cb09` (docs-only commit after deployed `9344f34`). Azure: `/opt/machinex/current → releases/9344f34`, DB SHA-256 `b8c9117f…` (unchanged since first deployment: 30 alerts, 0 maintenance plans, 3 scenarios). All probes against the live site were read-only._
+_4 Dec 2026. Local `4e3cb09` (docs-only commit after deployed `9344f34`). Azure: release `9344f34`, DB SHA-256 `b8c9117f…` (unchanged since first deployment: 30 alerts, 0 maintenance plans, 3 scenarios). All probes against the live site were read-only._
 
 ## Answer first
 
@@ -47,21 +47,21 @@ Other facts:
 |---|---|---|---|
 | S1 | No authentication or authorization: six write routes open to anyone | High | open (owner's earlier choice) |
 | S2 | Anonymous CPU-heavy work: scenario generation (capped at 10), `/api/db/integrity` 3.3 s per request | Medium | open |
-| S3 | `/api/db/overview` discloses the server path `/var/lib/machinex/machinex.db` | Low | open |
+| S3 | `/api/db/overview` discloses the server path `<data directory>/machinex.db` | Low | open |
 | S4 | Error bodies include raw SQLite / exception text (`database error: …`, `internal error: Type: …`) | Low | open |
 | S5 | No Content-Security-Policy | Low (defence in depth) | open |
 | S6 | CSRF relies on the JSON content type and an Origin check "when present"; no token (needed once cookies authenticate) | Medium once logins exist | open |
 | S7 | Backend sends `Access-Control-Allow-Origin: *` (hidden by nginx in production; must go before cookies are used) | Low | open |
 | S8 | No audit trail of changes | Low | open |
 | S9 | `X-Forwarded-For` is appended to client input; not trustworthy for per-client limits | Info | not used yet |
-| S10 | No HSTS (host-wide header; shared with BuddyBikes) | Info | out of scope (would change BuddyBikes) |
+| S10 | No HSTS (host-wide header; shared with the other application on the host) | Info | out of scope (would change the other application on the host) |
 
 Already in place:
 * read-only connections for every GET;
 * parameterised SQL (injection tests exist);
 * path-traversal guard on static files;
 * 64 KB body limit; per-IP rate limits (20 req/s, POST 10/min);
-* backend bound to 127.0.0.1:8010 (unreachable from the internet: timeout);
+* backend bound to a loopback-only port (unreachable from the internet: timeout);
 * HTTP → HTTPS redirect; `nosniff`, `X-Frame-Options DENY`, `Referrer-Policy`, `noindex`;
 * user text escaped before HTML insertion (`esc()`, toast uses `textContent`);
 * built-in scenarios undeletable.

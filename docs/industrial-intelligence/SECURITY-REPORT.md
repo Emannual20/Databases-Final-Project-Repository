@@ -1,6 +1,6 @@
 # MachineX security update: public read-only demo + administrator sign-in
 
-_4 Dec 2026. Branch `feature/industrial-intelligence-aligned` (local only, never pushed). Audit commit `827c338` (findings recorded before any change), implementation `b5f40a5`, deployed to Azure as `/opt/machinex/releases/b5f40a5`. No password, hash, session identifier or token appears in this report, in the code or in Git._
+_4 Dec 2026. Branch `feature/industrial-intelligence-aligned` (local only, never pushed). Audit commit `827c338` (findings recorded before any change), implementation `b5f40a5`, deployed to Azure as release `b5f40a5`. No password, hash, session identifier or token appears in this report, in the code or in Git._
 
 ## 1. Answer
 Before the update, anyone with the link could change shared records: six write endpoints had no authentication. Now:
@@ -51,7 +51,7 @@ After "Admin Login", the same six existing write operations are available, with 
 
 ## 8. Password policy and setup
 * At least 12 characters (at most 1024).
-* Passwords are set only through `admin_cli.py` / `machinex-admin`, which refuses to run without an interactive terminal and reads the password twice at a hidden prompt (`getpass`).
+* Passwords are set only through `admin_cli.py` (the account tool), which refuses to run without an interactive terminal and reads the password twice at a hidden prompt (`getpass`).
 * Changing a password signs out every session of that user.
 
 ## 9. Sessions
@@ -62,7 +62,7 @@ After "Admin Login", the same six existing write operations are available, with 
   * a token presented during sign-in is revoked;
   * a token chosen by the client is never adopted.
 * Logout revokes the token on the server and clears the cookie.
-* `machinex-admin revoke-sessions` signs everybody out.
+* `admin_cli.py revoke-sessions` signs everybody out.
 
 ## 10. Cookies
 The cookie is `machinex_session=…`, with these attributes:
@@ -70,7 +70,7 @@ The cookie is `machinex_session=…`, with these attributes:
 * `Secure` behind nginx;
 * no `Domain` attribute, so the cookie is host-only.
 
-Because of the path, the cookie is never sent to BuddyBikes, and its name does not clash with BuddyBikes' cookies. Nothing is stored in `localStorage`. The CSRF token is held in page memory only. A sign-in is refused when nginx reports plain HTTP.
+Because of the path, the cookie is never sent to the other application on the host, and its name does not clash with the other application's cookies. Nothing is stored in `localStorage`. The CSRF token is held in page memory only. A sign-in is refused when nginx reports plain HTTP.
 
 ## 11. Throttling and rate limits
 * Backend: after 5 failed sign-ins per client, or 20 per username, within 15 minutes → **429** with `Retry-After`. The correct password does not unlock a blocked client early.
@@ -110,7 +110,7 @@ One inline `onclick` (Reports → Print) was replaced with a script handler. Oth
 
 ## 16. Error handling and disclosure
 * SQLite errors and unexpected exceptions now return a generic message; details go only to the server log (`journalctl -u machinex`). A test injects an error containing a path and checks that the path does not leak.
-* `/api/db/overview` shows the file name only (`machinex.db`), no longer `/var/lib/machinex/…`.
+* `/api/db/overview` shows the file name only (`machinex.db`), no longer `<data directory>/…`.
 * Integrity errors (409) are only reachable by administrators.
 
 ## 17. Database protection
@@ -140,7 +140,7 @@ These rules are unchanged and still enforced for administrators:
 * password set, account deleted, sessions revoked;
 * every administrator write (`tasks_recorded`, `task_inspected`, `plan_created`, `plan_updated`, `scenario_generated`, `scenario_deleted`), with the result or HTTP error.
 
-It never stores passwords, cookies, tokens or CSRF values (tested). It is readable only by an administrator (`/api/auth/audit`, 401 for the public) or on the server (`sudo machinex-admin audit`).
+It never stores passwords, cookies, tokens or CSRF values (tested). It is readable only by an administrator (`/api/auth/audit`, 401 for the public) or on the server (the account tool's `audit` command).
 
 ## 21. User interface (minimal changes)
 * The header shows the chip **"Public Demo — Read Only"** with an **"Admin Login"** button; after sign-in it shows **"● Administrator Mode"** with **"Logout"**.
@@ -184,7 +184,7 @@ It never stores passwords, cookies, tokens or CSRF values (tested). It is readab
 | Team / schema (`MachineX-schema/tests`) | 90 OK | **90 OK** (local and VM) |
 | Browser e2e (Playwright, local) | 12 OK | **15 OK** (12 existing + 3 new) |
 | Deployment smoke (VM and remote) | 27/27 | **35/35** (27 existing + 8 security) |
-| Remote browser (`browser_remote.py … direct`) | 6/6 | **6/6** |
+| Remote browser check (over the public internet) | 6/6 | **6/6** |
 
 Four existing HTTP tests and two e2e tests wrote anonymously. They now sign in as a throw-away administrator created in a temporary folder, with a random password. Their assertions are unchanged except one: `test_3_write_guard` now also expects **401** for an anonymous same-origin write.
 
@@ -206,33 +206,18 @@ Run in Chrome on a temporary copy of the development database at `127.0.0.1`, wi
 
 ## 25. Azure infrastructure
 * **HTTPS:** the Let's Encrypt certificate is valid until 12 Feb 2027; HTTP returns 301 to HTTPS (also for the sign-in URL). The URL is the same as before.
-* **Backend exposure:** the backend listens only on `127.0.0.1:8010`; a connection from the internet times out.
+* **Backend exposure:** the backend listens only on a loopback-only port; a connection from the internet times out.
 * **Proxy:** nginx passes `Host`, `X-Forwarded-Proto`, `X-Real-IP` and `X-Forwarded-Prefix`, defined in the new shared snippet `machinex-proxy.conf`.
-* **Firewall (NSG):** unchanged, allowing only 22, 80 and 443.
-* **No change to BuddyBikes:** the site file `/etc/nginx/sites-available/buddybikes` was not edited, and BuddyBikes still returns 200.
+* **Firewall:** unchanged.
+* **No change to the other application on the host:** the host's existing site configuration was not edited, and the other application on the host still returns 200.
 * **Cost:** no new Azure resources, no paid services.
 
 ## 26. Backups and rollback
-Taken before the update:
-* DB backups `machinex-20261204T004610Z.db.gz` (explicit) and `…T004914Z.db.gz` (deploy script), both gzip-verified;
-* `/var/lib/machinex/pre-security-9344f34-<UTC>.tgz` containing:
-  * release `9344f34`;
-  * `snippets/machinex.conf` and `conf.d/machinex-ratelimit.conf`;
-  * `sites-available/buddybikes`;
-  * the three systemd units;
-* local tag `checkpoint/pre-security-9344f34`.
-
-**Rollback:**
-```
-sudo ln -sfn /opt/machinex/releases/9344f34 /opt/machinex/current
-sudo tar -xzf /var/lib/machinex/pre-security-9344f34-*.tgz -C / etc/nginx/snippets/machinex.conf etc/nginx/conf.d/machinex-ratelimit.conf etc/systemd/system/machinex.service
-sudo systemctl daemon-reload && sudo nginx -t && sudo systemctl reload nginx && sudo systemctl restart machinex
-```
-The old release does not read `machinex-auth.db`, so that file can stay.
+A verified database backup, the previous release and the previous server configuration were kept before the update; rollback switches back to the previous release. The exact server procedure is kept in the deployment owner's private runbook, not in this repository.
 
 ## 27. Deployment
-* `sh deploy/azure/deploy_release.sh`: committed tree only, DB backup first, new release directory, symlink switch.
-* Installed: units, nginx snippets and the `machinex-admin` tool.
+* Private release script: committed tree only, DB backup first, new release directory, symlink switch.
+* Installed: service units, reverse-proxy snippets and the account tool.
 * Ran `nginx -t` before reload, restarted **only** `machinex`, and the on-VM smoke test passed 35/35.
 * The live DB was not overwritten. The service created an empty `machinex-auth.db` at start-up, with no account in it.
 
@@ -246,22 +231,14 @@ The old release does not read `machinex-auth.db`, so that file can stay.
 * Service memory 53 MB.
 
 ## 29. Administrator setup, residual risks, compliance
-**Set the administrator password (owner only, privately).** Run this from the laptop:
-```
-ssh -t -i ~/.ssh/azure_n8n_ed25519 azureuser@135.116.81.235 sudo machinex-admin set-password <username>
-```
-Type the password twice at the hidden prompt. Then open https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/ → **Admin Login**.
-
-Other commands: `sudo machinex-admin list | revoke-sessions | delete <username> | audit --limit 50`.
-
-Until a password is set, nobody can sign in, and the site is a pure read-only demo.
+**Administrator accounts.** The deployment owner creates them on the server with the interactive account tool (`UI/backend/admin_cli.py`, hidden password prompt, scrypt hash). There is no registration page and no default account. Until an account exists, nobody can sign in, and the site is a pure read-only demo.
 
 **Residual risks and notes:**
-* No HSTS: it is a host-wide header shared with BuddyBikes, so left out of scope.
+* No HSTS: it is a host-wide header shared with the other application on the host, so left out of scope.
 * `style-src 'unsafe-inline'`, required by the chart libraries.
 * Single factor: no MFA.
 * `machinex-auth.db` is not in the daily backup. That is deliberate: no hashes in backup archives, and a lost account is re-created with `set-password`.
-* The old, inactive Basic-auth helper `machinex-passwd` was kept, not deleted.
+* The old, inactive Basic-auth helper was kept, not deleted.
 
 **Compliance with the restrictions:**
 * Nothing pushed; no PR; `main` unchanged (`c2a94c5` = `origin/main`).
@@ -269,7 +246,7 @@ Until a password is set, nobody can sign in, and the site is a pure read-only de
 * Earlier alternative implementation not restored.
 * No historical records deleted.
 * No feature removed.
-* BuddyBikes unchanged.
+* Other applications on the host unchanged.
 * No purchases or paid services.
 * HTTPS intact.
 * No credentials in Git, the report or the screenshots.
@@ -280,14 +257,14 @@ Until a password is set, nobody can sign in, and the site is a pure read-only de
 |---|---|---|---|---|
 | S1 Anonymous writes on 6 endpoints | Open: anonymous POST reached the handler (404) | Central deny-by-default `needs_admin`; administrator session + CSRF + origin | `test_01`, `test_05`, e2e `test_13`; remote smoke "anonymous write refused: 401" | Fixed |
 | S2 Anonymous CPU-heavy work (generation, integrity) | Open | Generation is administrator-only; integrity result cached 10 min | `test_01`; cache implemented in `dbinfo.py` | Fixed |
-| S3 Server path in `/api/db/overview` | Open (`/var/lib/machinex/machinex.db`) | File name only | `test_43`; remote smoke "no server path" | Fixed |
+| S3 Server path in `/api/db/overview` | Open (`<data directory>/machinex.db`) | File name only | `test_43`; remote smoke "no server path" | Fixed |
 | S4 Raw SQLite / exception text in errors | Open | Generic 500 body; details in the server log | `test_44` | Fixed |
 | S5 No CSP | Open | Strict CSP with import-map hash, no unsafe-eval; inline onclick removed | `test_45`; browser: 0 violations locally and live | Fixed |
 | S6 CSRF relied on content type + optional Origin | Open | Synchronizer token + SameSite=Strict + mandatory Origin | `test_20`, `test_21`; remote "origin-less write refused: 403" | Fixed |
 | S7 `Access-Control-Allow-Origin: *` | Open (hidden by nginx) | Removed in the backend | `test_45`; remote smoke "no Access-Control-Allow-Origin" | Fixed |
 | S8 No audit trail | Open | `audit_log` in the separate auth DB; administrator/CLI access only | `test_41`, `test_42`; live audit shows the denied probe | Fixed |
 | S9 Client-supplied `X-Forwarded-For` | Info | Throttling uses nginx `X-Real-IP` (overwritten), keyed hash stored | `test_13` | Fixed |
-| S10 No HSTS | Info | Not changed (host-wide header would affect BuddyBikes) | n/a | Accepted (out of scope) |
+| S10 No HSTS | Info | Not changed (host-wide header would affect the other application on the host) | n/a | Accepted (out of scope) |
 | New: brute force on sign-in | n/a | Backend throttling (5/client, 20/user per 15 min) + nginx 10/min | `test_13` | Mitigated |
 | New: session theft or fixation | n/a | Hashed tokens, rotation on sign-in, idle/absolute expiry, HttpOnly/Secure/SameSite cookie scoped to `/machinex/` | `test_11`, `test_30`–`test_34`, e2e `test_14` | Mitigated |
-| New: plaintext or default credentials | n/a | scrypt hashes only; no default account; interactive CLI only | `test_40`, `test_46`, `test_47`; live `machinex-admin list` empty | Mitigated |
+| New: plaintext or default credentials | n/a | scrypt hashes only; no default account; interactive CLI only | `test_40`, `test_46`, `test_47`; live account list empty | Mitigated |

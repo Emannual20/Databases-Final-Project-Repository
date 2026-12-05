@@ -1,6 +1,6 @@
 # Sensor thresholds: initial audit (before any change)
 
-_4 Dec 2026. Read-only audit of local `313123a` (= deployed release `/opt/machinex/releases/313123a`, DB SHA-256 `b8c9117f…` on the VM, local v5 DB `e6b63e08…`)._
+_4 Dec 2026. Read-only audit of local `313123a` (= deployed release release `313123a`, DB SHA-256 `b8c9117f…` on the VM, local v5 DB `e6b63e08…`)._
 
 Concern raised in the group: "We need to determine the ranges which the machine values when exceeded, mean there is a problem."
 

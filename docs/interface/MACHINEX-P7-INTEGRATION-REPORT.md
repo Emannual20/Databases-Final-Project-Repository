@@ -20,7 +20,7 @@ they return the same answers (Q1 identical, verified in a fresh clone).
 - **Factory floor** (P8 idea): green / yellow / red / grey per machine, identical in
   2D, 3D and the check-in, for all 5 plants and 100 machines.
 - Pushed to the separate branch only (main unchanged at `c2a94c5`); deployed to
-  the existing Azure URL; BuddyBikes unaffected.
+  the existing Azure URL; other services on the host unaffected.
 - Open group issue: Person 5's T-13 seed rules make 4 of Rayan's
   `test_predictive` tests fail on any merged database (section 36).
 
@@ -251,7 +251,7 @@ never write (`test_unknown_query_and_no_writes`: file unchanged after queries).
   `X-CSRF-Token` + same-site `Origin`; anonymous POST on Azure → 401.
 - GET routes: SQLite `mode=ro`.
 - Passwords: scrypt hashes in a separate auth database; no admin account exists
-  on Azure until the owner creates one (`machinex-admin set-password <name>`).
+  on Azure until the deployment owner creates one.
 - No credentials, environment files, databases or backups in the branch
   (pre-push scan); no Datasette root exposed.
 
@@ -332,32 +332,24 @@ On 5 Dec 2026 the pushed branch (`b7d5cfe`) was cloned into an empty folder:
 creation, Q7 refusal, trigger and CHECK refusals, closure (`FC-01`…`FC-03`). No
 private local file was needed. Steps: `docs/industrial-intelligence/README.md`.
 
-## 34. Azure deployment
+## 34. Live demonstration (Azure)
 
-URL https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/
-(unchanged, HTTPS via nginx). Service `machinex.service` (user `machinex`,
-127.0.0.1:8010). Release `/opt/machinex/releases/f5f9259`, symlink
-`/opt/machinex/current`. Database `/var/lib/machinex/machinex.db` (now v6:
-trigger installed, nothing else changed). Steps: verified backup → migration
-tested on a copy on the VM → `machinex` stopped → `migrate.py --v6` → deploy
-script (only `machinex` restarted; nginx reloaded after `nginx -t`). Smoke 35/35.
-BuddyBikes returned 200 before and after; `buddybikes.service` stayed active.
+MachineX Industrial Intelligence is available as a public read-only
+demonstration: https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/
 
-## 35. Rollback instructions
+The hosted demonstration is optional; the project installs and runs locally
+with the documented setup (section 33). Administrative functions are restricted
+to authorised users. On 5 Dec 2026 release `f5f9259` was deployed there after a
+verified database backup and a migration test on a copy; the live database was
+migrated to v6 (Person 5's trigger installed, nothing else changed). Deploy
+smoke test 35/35; other services on the host were unaffected. The server
+procedure is the deployment owner's private runbook, not part of this repository.
 
-```sh
-sudo systemctl stop machinex
-sudo ln -sfn /opt/machinex/releases/b5f40a5 /opt/machinex/current
-sudo -u machinex cp /var/lib/machinex/backups/pre-p7-v6-20261205T224623Z.db /var/lib/machinex/machinex.db
-sudo systemctl start machinex
-```
+## 35. Rollback
 
-The previous release folder is kept, plus an archive
-`/home/azureuser/machinex-upload/release-b5f40a5-backup.tar.gz` and the auth DB
-copy `pre-p7-v6-20261205T224623Z-auth.db`. Restoring the database is only
-needed to undo v6 (the trigger); no schema-version check was found in the previous
-release's `app.py` or `industrial/common.py`, so switching the symlink alone
-should also work (not tested live); it would keep the trigger.
+The previous release and a verified pre-migration database backup were kept;
+rollback switches back to the previous release and, only if needed, restores the
+backup (procedure in the owner's private runbook).
 
 ## 36. Remaining limitations
 
@@ -400,14 +392,14 @@ Accessible directly in the application = "App". Statuses as required.
 | Existing industrial features | App | UI/ | e2e 15, live sweep | AZ-* | COMPLETE AND VERIFIED | |
 | Public read-only access | App | auth.py | test_work_orders (401/403), live 401 | APP-WO-01, AZ-05 | COMPLETE AND VERIFIED | |
 | Separate GitHub branch | n/a | | browser check | GH-01, GH-02 | COMPLETE AND VERIFIED | |
-| Azure update | live URL | deploy/azure | smoke 35/35, live checks | AZ-* | COMPLETE AND VERIFIED | live writes need admin |
+| Azure update | live URL | private deployment (not in repository) | smoke 35/35, live checks | AZ-* | COMPLETE AND VERIFIED | live writes need admin |
 | Rayan's predictive tests on merged DB | | predictive.py | test_predictive | | FAILED | pre-existing P5/Rayan conflict, not caused here |
 
 ## 38. Project locations
 
-- Integrated source: this branch (`UI/`, `MachineX-schema/`, `deploy/azure/`).
+- Integrated source: this branch (`UI/`, `MachineX-schema/`, `tools/`).
 - Application database: a local migrated copy created by the README steps
-  (`machinex-app.db`, never committed); on Azure `/var/lib/machinex/machinex.db`.
+  (`machinex-app.db`, never committed).
 - This report: `docs/interface/MACHINEX-P7-INTEGRATION-REPORT.md`.
 - Evidence: `docs/interface/evidence/` (index: `evidence/INDEX.md`).
 - Setup: `docs/industrial-intelligence/README.md`; Datasette interface:

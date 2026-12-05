@@ -5,7 +5,7 @@ Public visitors use MachineX without an account (read-only). One or more
 administrators may sign in to use the operations that change shared records.
 
 Storage: a SEPARATE SQLite file (default: <project db name>-auth.db next to it;
-on Azure /var/lib/machinex/machinex-auth.db). It is never opened by the
+on a server, in its private data directory). It is never opened by the
 analytics code, never listed by /api/db/overview and never served.
 
   admin_user     username, scrypt hash (no plaintext anywhere), active flag

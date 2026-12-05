@@ -548,7 +548,7 @@ def api_profiles(conn, query: dict) -> dict:
             "limits": {"max_days": 184, "years": "2015"}}
 
 
-# Public deployment (MACHINEX_PUBLIC=1, set in deploy/azure/machinex.service):
+# Public deployment (MACHINEX_PUBLIC=1, set in the hosting service's environment):
 # the site is open to anyone with the link, so the shared simulation data is
 # protected without a login: the three built-in scenarios cannot be deleted
 # and at most PUBLIC_MAX_EXTRA_SCENARIOS user scenarios can exist at once

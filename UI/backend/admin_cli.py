@@ -4,14 +4,14 @@ UI/backend/admin_cli.py  |  Manage MachineX administrator accounts (run on the s
 The password is typed at a hidden prompt (getpass) and stored only as a scrypt
 hash in the separate auth database. Nothing is printed, logged or written to Git.
 
-    python3 UI/backend/admin_cli.py --auth-db /var/lib/machinex/machinex-auth.db set-password <username>
+    python3 UI/backend/admin_cli.py --auth-db <path to machinex-auth.db> set-password <username>
     python3 UI/backend/admin_cli.py --auth-db ... list
     python3 UI/backend/admin_cli.py --auth-db ... revoke-sessions      (sign everybody out)
     python3 UI/backend/admin_cli.py --auth-db ... delete <username>
     python3 UI/backend/admin_cli.py --auth-db ... audit [--limit 50]
 
 On Azure, run it as the service user so the file keeps its owner:
-    sudo -u machinex python3 /opt/machinex/current/UI/backend/admin_cli.py --auth-db /var/lib/machinex/machinex-auth.db set-password <username>
+    sudo -u <service user> python3 <release>/UI/backend/admin_cli.py --auth-db <data directory>/machinex-auth.db set-password <username>
 """
 import argparse
 import getpass
