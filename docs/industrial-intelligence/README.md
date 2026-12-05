@@ -1,59 +1,75 @@
-# MachineX — industrial intelligence extension (local development branch)
+# MachineX Industrial Intelligence — the extended application
 
-Branch `feature/industrial-intelligence-aligned` (corrected version of
-`feature/industrial-intelligence`), built on top of Rayan's UI
-(`d3adbe3 UI: site map, factory floor, daily check-in with predictive maintenance`)
-with the group's approved project files from main `c2a94c5` (T-10 names).
-Local only: nothing in this branch has been pushed, merged or deployed.
-
-The extension's own documents are in this folder. The **approved team
-specification** is `MachineX-schema/README.md` and `MachineX-schema/docs/`
-(identical to main `c2a94c5`); nothing here replaces it.
+Review branch `feature/p7-machinex-interface` (Person 7). It contains, in
+this order: Person 5's branch `P5-Integrity-and-Automation` (T-13 … T-15,
+including the work-order status trigger T-14), Person 7's Datasette
+interface (T-09, T-18, T-27, see [`MachineX-schema/docs/interface`](../../MachineX-schema/docs/interface/INTERFACE-GUIDE.md)),
+Rayan's interface branch `feature/ui-predictive-maintenance` (merged, his
+commits unchanged), and the extended application built on Rayan's interface
+(`UI/`). The group's approved specification stays `MachineX-schema/README.md`
+and `MachineX-schema/docs/`; nothing here replaces it. Everything in `UI/`
+beyond Rayan's original files is an **optional extension pending group review**,
+except the work orders and query forms, which carry Person 7's official items.
 
 | Document | Contents |
 |---|---|
+| [../interface/MACHINEX-P7-INTEGRATION-REPORT.md](../interface/MACHINEX-P7-INTEGRATION-REPORT.md) | **Person 7 integration report** and acceptance matrix |
 | [methodology.md](methodology.md) | Data provenance, Historical vs Simulation mode, `as_of`, risk score, scenario generator, machine states, OEE and reliability formulas |
-| [schema-er.md](schema-er.md) | Schema v5 tables and Mermaid ER diagrams (generated from the database catalogue) |
+| [schema-er.md](schema-er.md) | Extension tables and Mermaid ER diagrams (generated from the database catalogue) |
 | [api.md](api.md) | Every HTTP route, read-only vs writing (generated from the route table) |
 | [performance.md](performance.md) | **Measured** API and page timings, 3D benchmark, query plans |
-| [integration-notes.md](integration-notes.md) | How this fits the teammates' backlog items, known limitations, what was not built |
-| [ALIGNMENT-REPORT.md](ALIGNMENT-REPORT.md) | **Current report**: audit findings D-01 … D-19, what was corrected and how it was verified |
-| [FINAL-REPORT.md](FINAL-REPORT.md) | Report of the first (v4) version, with corrections marked |
+| [integration-notes.md](integration-notes.md) | How this fits the teammates' backlog items, known limitations |
+| [THRESHOLD-REPORT.md](THRESHOLD-REPORT.md) | Sensor operating ranges and anomaly thresholds (alert_rule) |
+| [SECURITY-REPORT.md](SECURITY-REPORT.md) | Public read-only mode, administrator sign-in, CSRF, audit log |
+| [DEPLOYMENT-REPORT.md](DEPLOYMENT-REPORT.md) | Azure VM deployment |
+| [ALIGNMENT-REPORT.md](ALIGNMENT-REPORT.md), [FINAL-REPORT.md](FINAL-REPORT.md) | Earlier development reports (history) |
 
-## Run it
+## Run it from a fresh clone
+
+Requirements: Python 3.12 or newer and `uv` (the team's tooling). Windows
+PowerShell shown; on Linux/macOS use `/` paths.
 
 ```powershell
-# 1. one-time: make a development copy of the database and migrate it to v5
-#    (never run against the original runtime database)
-python UI/backend/industrial/migrate.py --source <path to machinex.db> --db %LOCALAPPDATA%\MachineX\machinex-dev-v5.db --v5
-#    or upgrade an existing v4 COPY:  migrate.py --db <copy of a v4 db> --v5
+git clone --branch feature/p7-machinex-interface https://github.com/Emannual20/Databases-Final-Project-Repository.git
+cd Databases-Final-Project-Repository\MachineX-schema
+uv sync                                 # Datasette 0.65.6 (pinned)
+uv run python ingest.py                 # downloads the 5 CSVs once, builds machinex.db (about 1 minute)
+uv run python serve.py --open           # 1) the group's Datasette interface (official acceptance command)
 
-# 2. start the server (localhost only)
-python UI/backend/app.py --port 8002 --db %LOCALAPPDATA%\MachineX\machinex-dev-v5.db
+cd ..
+# 2) the extended application works on its OWN copy of the team database (never on machinex.db itself)
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --source MachineX-schema/machinex.db --db machinex-app.db --v5
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --db machinex-app.db --v6
+uv run --project MachineX-schema python UI/backend/app.py --port 8002 --db machinex-app.db
 # open http://127.0.0.1:8002/
 ```
 
-The migration copies the source with SQLite's online backup API (refuses to
-overwrite an existing file), fingerprints the 17 original tables (SHA-256 per
-table), applies `MachineX-schema/migrations/004_industrial_extension.sql`
-in one transaction, builds `sensor_day`, the schematic layout and three
-default scenarios, then re-fingerprints: if any original table changed it
-stops with an error. Report: `migration-report.json`.
-
-`--v5` then applies `005_story_alignment.sql` (approved plant names and
-Hesse via a rebuild of `plant` with the approved definition, Tom Brown,
-`plant_location`, event links, product placement, technician trigger),
-verifies that the company tables equal the approved `schema.sql` +
-`seed.sql`, regenerates the three scenarios with generator 1.1 (same seeds)
-and re-fingerprints every source table. Report: `migration-report-v5.json`.
+* `--v5` copies the team database with SQLite's online backup API (it refuses
+  to overwrite an existing file), applies `migrations/004` and `005`
+  (extension tables, schematic layout, three default scenarios) and checks
+  that every source table is byte-identical before and after (about 1 minute).
+* `--v6` makes sure Person 5's work-order trigger is present (it already is
+  in a database built from this branch) and aligns the extension's alert
+  rules with Person 5's T-13 seed rules: see `UI/backend/industrial/rules.py`.
+* The extended application starts in **public read-only mode** with no
+  administrator. To create work orders locally, create an account in the
+  local auth database: `python UI/backend/admin_cli.py --auth-db machinex-app-auth.db set-password <name>` (hidden prompt)
+  (see [SECURITY-REPORT.md](SECURITY-REPORT.md)); on Azure the owner uses
+  `machinex-admin set-password <name>`.
+* `machinex-app.db` and `machinex-app-auth.db` are local files: never commit them.
 
 ## Tests
 
 ```powershell
-python -m unittest discover -s UI/backend/tests -v       # 96 tests (6 original + 90 extension; 11 need the v5 dev DB)
-cd MachineX-schema; python -m unittest discover -s tests  # 90 team schema tests (approved version)
-python tools/e2e/test_e2e.py                              # 12 browser tests (Playwright + system Chrome)
+cd MachineX-schema; uv run python -m unittest discover -s tests       # team + Person 5 + Person 7 tests
+cd ..; python -m unittest discover -s UI/backend/tests                 # extended application
+python tools/e2e/test_e2e.py                                           # browser tests (Playwright + system Chrome)
 ```
+
+Measured results on this branch are in the integration report. Some tests in
+`UI/backend/tests` read the local development database
+(`MACHINEX_DEV_DB`, default `%LOCALAPPDATA%\MachineX\machinex-dev-v6.db`) and
+are skipped when it is absent.
 
 | Suite | What it proves |
 |---|---|
