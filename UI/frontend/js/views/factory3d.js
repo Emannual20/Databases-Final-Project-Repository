@@ -103,8 +103,11 @@ function colorer(d, states) {
     if (page.colorBy === "type") return MACHINE_TYPES[m.model]?.color || "#888";
     if (page.colorBy === "state") return stc[m.sim_state] || "#4a5563";
     if (page.colorBy === "rule") {
-      const k = m.risk?.task_kind;
-      return k === "maintenance" ? css("--critical") : k === "inspection" ? css("--warning") : m.risk ? css("--good") : "#9aa5b1";
+      // Same status as the 2D floor and the check-in (network.machine_status: alert_rule thresholds,
+      // matching errors, 7-day repair suppression); grey when the data cannot support a judgement.
+      const k = m.rule_status?.status;
+      return k === "maintenance" ? css("--critical") : k === "inspection" ? css("--warning")
+        : (k === "normal" || k === "repaired") ? css("--good") : "#9aa5b1";
     }
     return m.risk ? band[m.risk.band] : "#9aa5b1";
   };
@@ -115,7 +118,8 @@ function legend(root, d, states) {
   let items;
   if (page.colorBy === "type") items = Object.entries(MACHINE_TYPES).filter(([k]) => d.machines.some((m) => m.model === k)).map(([, v]) => [v.color, v.label]);
   else if (page.colorBy === "state") { const used = new Set(d.machines.map((m) => m.sim_state)); items = states.filter((s) => used.has(s.state_code)).map((s) => [s.color, s.label]); }
-  else if (page.colorBy === "rule") items = [[css("--good"), "no task (green)"], [css("--warning"), "inspection task (yellow)"], [css("--critical"), "maintenance task (red)"]];
+  else if (page.colorBy === "rule") items = [[css("--good"), "normal / repaired in last 7 days, no task (green)"], [css("--warning"), "inspection recommended (yellow)"],
+    [css("--critical"), "maintenance recommended (red)"], ["#9aa5b1", "not judged: missing data or under 7 days of history (grey)"]];
   else items = [[css("--good"), "● low"], [css("--warning"), "▲ moderate"], [css("--serious"), "◆ elevated"], [css("--critical"), "■ high risk"]];
   const what = {
     rule: "Colour = rule-model task at 06:00 (story's green/yellow/red idea, pending Person 7's confirmation).",
@@ -347,7 +351,8 @@ function selectMachine(root, d, m, announce) {
       <dt>Bay position</dt><dd>${m.x_m} m, ${m.z_m} m <span class="hint">(configured)</span></dd></dl>
     <div class="detail-links" style="margin-top:10px"><a class="btn small primary" href="#/machine/${m.machine_id}">Machine page</a>
       <a class="btn small" href="#/machine/${m.machine_id}/sensors">Sensors</a><a class="btn small" href="#/machine/${m.machine_id}/risk">Risk</a>
-      <a class="btn small" href="#/machine/${m.machine_id}/states">States</a></div>
+      <a class="btn small" href="#/machine/${m.machine_id}/states">States</a>
+      <a class="btn small" href="#/work-orders/new/${m.machine_id}">Create work order</a></div>
     <p class="hint">Selecting here also selects the machine in the context bar for every other module.</p>`;
   if (announce) toast(`${m.machine_name} selected`);
 }

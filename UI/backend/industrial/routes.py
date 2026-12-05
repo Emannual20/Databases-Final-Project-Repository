@@ -7,7 +7,7 @@ never modify the database even if a handler had a bug.
 import re
 
 from .common import as_of_from, int_arg, machine_or_404, scenario_from, BadRequest
-from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders
+from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries
 
 
 def _risk_overview(conn, req):
@@ -52,6 +52,12 @@ def _db_overview(conn, req):
 
 
 ROUTES = [
+    ("GET", r"^/api/plants/(\d+)/status$", lambda c, r: network.api_plant_status(c, r.args[0], as_of_from(r.query)), False,
+     "Maintenance status colour of every machine of a plant (green / yellow / red / grey) from the alert_rule thresholds (as_of)"),
+    ("GET", r"^/api/official-queries$", official_queries.api_catalog, False,
+     "The group's official queries from MachineX-schema/queries.sql: names, descriptions, parameters, SQL; plants, machines, data period"),
+    ("GET", r"^/api/official-queries/run$", official_queries.api_run, False,
+     "Run one official query with bound parameters on a read-only connection, after the Datasette interface's input checks (query, its parameters)"),
     ("GET", r"^/api/work-orders$", work_orders.api_list, False,
      "Work orders, newest first, with counts per status (status)"),
     ("GET", r"^/api/work-orders/form$", work_orders.api_form, False,

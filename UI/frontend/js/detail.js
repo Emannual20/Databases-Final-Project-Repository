@@ -27,6 +27,7 @@ export function machineDetailHTML(d) {
       <a class="btn small" href="#/machine/${m.machine_id}/lifecycle">Lifecycle</a>
       <a class="btn small" href="#/machine/${m.machine_id}/risk">Risk</a>
       <a class="btn small" href="#/machine/${m.machine_id}/states">States &amp; OEE</a>
+      <a class="btn small" href="#/work-orders/new/${m.machine_id}">Create work order</a>
     </div>
 
     <h3>Machine</h3>
@@ -57,6 +58,7 @@ export function machineDetailHTML(d) {
       ["Alerts", d.alerts.total, d.alerts.active],
       ["Work orders", d.work_orders.total, d.work_orders.open],
     ])}
+    <p class="hint"><a href="#/work-orders">All work orders →</a> · a recommendation never creates a work order by itself.</p>
 
     <h3>Most recent events</h3>
     ${table(["When", "Kind", "Detail"], d.recent_events.map((e) => [e.ts, e.kind, e.detail]))}

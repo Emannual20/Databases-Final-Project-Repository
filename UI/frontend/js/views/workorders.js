@@ -4,6 +4,8 @@
 //
 //   #/work-orders        list with status filter + create form
 //   #/work-orders/<id>   one work order and its status form
+//   #/work-orders/new/<machine>  create form with that machine chosen (from a
+//                        recommendation, the floor panel or the machine page)
 //
 // The server decides everything: Person 5's trigger decides which status
 // changes are legal (the page only shows what the server reports it
@@ -39,7 +41,9 @@ function refusalHTML(d) {
 const chip = (s) => `<span class="chip wo-${esc(s)}">${esc(LABEL[s] || s)}</span>`;
 
 export async function render(root, { params, signal }) {
-  if (params[0]) return renderDetail(root, Number(params[0]), signal);
+  // params: ["new", machineId, undefined] | [undefined, undefined, workOrderId] | []
+  if (params[2]) return renderDetail(root, Number(params[2]), signal);
+  if (params[0] === "new") page.machine = params[1];
   return renderList(root, signal);
 }
 

@@ -146,3 +146,12 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) {
   .map-page, .list-view { grid-template-columns: 1fr; }
 }
+
+/* Machine status strip on the floor (story: green / yellow / red; grey = not judged) */
+.mstatus { position: absolute; left: 0; right: 0; bottom: 0; height: 15px; font-size: 9.5px; line-height: 15px;
+           font-weight: 700; color: #fff; border-radius: 0 0 6px 6px; text-align: center; }
+.mstatus.st-normal, .mstatus-key.st-normal { background: #1e7d3c; }
+.mstatus.st-inspection, .mstatus-key.st-inspection { background: #b98300; }
+.mstatus.st-maintenance, .mstatus-key.st-maintenance { background: #b3261e; }
+.mstatus.st-no_data, .mstatus-key.st-no_data { background: #6b7684; }
+.mstatus-key { display: inline-block; width: 14px; height: 8px; border-radius: 2px; margin-right: 4px; }

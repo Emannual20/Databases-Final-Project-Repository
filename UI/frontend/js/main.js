@@ -33,10 +33,11 @@ const ROUTES = [
   { re: /^#\/predictive$/, nav: "predictive", title: "Predictive maintenance", load: () => import("./views/predictive.js") },
   { re: /^#\/lifecycle$/, nav: "lifecycle", title: "Machine lifecycle", load: () => import("./views/lifecycle.js") },
   { re: /^#\/risk$/, nav: "risk", title: "Risk & reliability", load: () => import("./views/risk.js") },
-  { re: /^#\/work-orders(?:\/(\d+))?$/, nav: "workorders", title: "Work orders", load: () => import("./views/workorders.js") },
+  { re: /^#\/work-orders(?:\/(new)\/(\d+)|\/(\d+))?$/, nav: "workorders", title: "Work orders", load: () => import("./views/workorders.js") },
   { re: /^#\/planning$/, nav: "planning", title: "Maintenance planning", load: () => import("./views/planning.js") },
   { re: /^#\/oee$/, nav: "oee", title: "Machine states & OEE", load: () => import("./views/oee.js") },
   { re: /^#\/scenarios$/, nav: "scenarios", title: "Operational scenarios", load: () => import("./views/scenarios.js") },
+  { re: /^#\/database\/queries(?:\/([a-z0-9_]+))?(?:\?(.*))?$/, nav: "database", title: "Database analytics · official queries", load: () => import("./views/officialqueries.js") },
   { re: /^#\/database$/, nav: "database", title: "Database analytics", load: () => import("./views/database.js") },
 ];
 

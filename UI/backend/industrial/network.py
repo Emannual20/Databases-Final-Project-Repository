@@ -17,6 +17,7 @@ import re
 from datetime import datetime, timedelta
 
 from .common import BadRequest, NotFound, rows, one, meta, report_day, has_table
+from . import thresholds
 
 # Machine types the case brief documents as producing goods that are shipped
 # to other plants (machine_type.description of model1).
@@ -150,6 +151,60 @@ def api_supply_network(conn, as_of: str, plant_id=None) -> dict:
     return out
 
 
+# ---- Maintenance status colour (story, "What the user sees", P8 idea) -----
+# One status per machine for the factory views, from the ONE threshold
+# evaluator (thresholds.machine_thresholds: alert_rule limits stored in the
+# database, 7-day baseline, 24-hour average, matching errors, 7-day repair
+# suppression). Missing or insufficient data is never shown as normal.
+STATUS_LABEL = {
+    "maintenance": "Maintenance recommended (red)",
+    "inspection": "Inspection recommended (yellow)",
+    "normal": "Normal (green)",
+    "repaired": "Normal: drift after a repair in the last 7 days, no task (green)",
+    "no_data": "Insufficient data: not judged (grey)",
+    "partial_baseline": "No breach, but fewer than 7 days of history for the baseline (grey)",
+}
+
+
+def _partial_baseline(conn, machine_id: int, as_of: str) -> bool:
+    """True when the 8-day window (7-day baseline + 24 h) starts before this machine's first reading."""
+    first = conn.execute("SELECT MIN(ts) FROM telemetry WHERE machine_id = ?", (machine_id,)).fetchone()[0]
+    start = conn.execute("SELECT datetime(?, '-8 days')", (as_of,)).fetchone()[0]
+    return first is None or first > start
+
+
+def machine_status(conn, machine_id: int, as_of: str) -> dict:
+    t = thresholds.machine_thresholds(conn, machine_id, as_of)
+    tasks, breaches = t["summary"]["tasks"], t["summary"]["breaches"]
+    unjudged = [s["metric"] for s in t["sensors"] if s["status"] in ("insufficient_data", "invalid_baseline", "no_rule")]
+    if tasks["maintenance"]:
+        status = "maintenance"
+    elif tasks["inspection"]:
+        status = "inspection"
+    elif unjudged and not breaches:
+        status = "no_data"
+    elif not breaches and _partial_baseline(conn, machine_id, as_of):
+        status = "partial_baseline"
+    elif tasks["suppressed"]:
+        status = "repaired"
+    else:
+        status = "normal"
+    return {"status": status, "label": STATUS_LABEL[status], "breaches": breaches, "unjudged": unjudged}
+
+
+def api_plant_status(conn, plant_id: int, as_of: str) -> dict:
+    ids = [r["machine_id"] for r in rows(conn, "SELECT machine_id FROM machine WHERE plant_id = ? ORDER BY machine_id",
+                                          (plant_id,))]
+    if not ids:
+        raise NotFound(f"No plant exists with ID {plant_id}.")
+    return {**meta(as_of, ("historical_source", "derived")), "plant_id": plant_id,
+            "machines": {str(i): machine_status(conn, i, as_of) for i in ids},
+            "labels": STATUS_LABEL,
+            "note": "Colours follow the alert_rule thresholds (24-hour average vs the machine's 7-day baseline) and the "
+                    "check-in rule: red = drift with its matching error, yellow = drift alone. Project maintenance "
+                    "classifications, not certified safety states."}
+
+
 def api_plant_layout(conn, plant_id: int, as_of: str, scenario=None, at=None) -> dict:
     # Simulated machine state is read at `at`, which must lie in the 24 hours
     # up to as_of (playback of the report day, never after the as_of morning).
@@ -189,6 +244,7 @@ def api_plant_layout(conn, plant_id: int, as_of: str, scenario=None, at=None) ->
         m["risk"] = {"score": r["score"], "band": r["band"], "task_kind": r["task_kind"],
                      "breaches": r["breaches"]} if r else None
         m["sim_state"] = states.get(m["machine_id"])
+        m["rule_status"] = machine_status(conn, m["machine_id"], as_of)
     zones = {}
     for m in machines:
         z = zones.setdefault(m["zone_code"], {"zone_code": m["zone_code"], "machine_type": m["machine_type"],

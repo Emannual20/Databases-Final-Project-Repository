@@ -100,7 +100,8 @@ function evidenceHTML(t) {
   const f = (v) => (v == null ? "—" : Number(v).toFixed(2));
   return `<p class="task-evidence">24 h average <strong>${f(e.recent_24h)}</strong> vs ${e.direction} threshold <strong>${f(e.boundary)}</strong>
     (7-day baseline ${f(e.baseline_7d)}, rule ${esc(e.rule_code)} ${op} ${e.threshold_pct > 0 ? "+" : ""}${e.threshold_pct} %)
-    · <a href="#/machine/${t.machine.machine_id}/ranges">sensor ranges →</a></p>`;
+    · <a href="#/machine/${t.machine.machine_id}/ranges">sensor ranges →</a>
+    · <a href="#/work-orders/new/${t.machine.machine_id}">create work order →</a></p>`;
 }
 
 export function bindCheckboxes(root, day, onChanged) {

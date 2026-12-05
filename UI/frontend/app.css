@@ -388,3 +388,8 @@ label:has(> [data-admin][disabled]) { cursor: not-allowed; }
 .chip.wo-in_progress, .chip.wo-waiting_parts { background: var(--warning-soft); color: var(--warning-ink); }
 .chip.wo-done, .chip.wo-closed { background: var(--good-soft); color: var(--good-ink); }
 .wo-db-message { white-space: pre-wrap; word-break: break-word; }
+
+/* Official query forms (views/officialqueries.js) */
+.oq-invalid input { border-color: var(--critical); }
+.oq-err { color: var(--critical-ink); font-weight: 600; }
+.oq-sql { white-space: pre-wrap; font-size: 11.5px; background: var(--surface-2, transparent); padding: 8px; border-radius: 6px; max-height: 360px; overflow: auto; }

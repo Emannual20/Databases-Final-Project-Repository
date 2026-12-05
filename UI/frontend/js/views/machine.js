@@ -24,7 +24,7 @@ export async function render(root, { params, signal }) {
              ...(tab ? [{ label: TABS.find((t) => t[0] === tab)?.[1] || tab }] : [])]);
   root.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Machine #${id}</div><h1>${esc(m?.machine_name || `Machine ${id}`)} <span class="muted">· ${esc(m?.city || "")}</span></h1></div>
-      <div class="panel-tools"><a class="btn small" href="#/site/${m?.plant_id}/machine/${id}">On the factory floor</a><a class="btn small" href="#/factory3d">In 3D</a></div></div>
+      <div class="panel-tools"><a class="btn small" href="#/site/${m?.plant_id}/machine/${id}">On the factory floor</a><a class="btn small" href="#/factory3d">In 3D</a><a class="btn small" href="#/work-orders/new/${id}">Create work order</a></div></div>
     <nav class="tabs">${TABS.map(([k, l]) => `<a href="#/machine/${id}${k ? "/" + k : ""}" class="${k === tab ? "on" : ""}">${l}</a>`).join("")}</nav>
     <div id="mt-body">${loadingBlock(300)}</div>`;
   const host = root.querySelector("#mt-body");

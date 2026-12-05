@@ -36,6 +36,7 @@ export async function renderFloor(root, plantId, openMachineId = null) {
           <button class="machine" data-id="${m.machine_id}"
                   title="${esc(m.machine_name)} · #${m.machine_id} · ${m.age_years} yrs">
             ${esc(shortLabel(m.machine_name))}
+            <span class="mstatus" aria-hidden="true"></span>
           </button>`).join("")}
       </div>
     </section>`).join("");
@@ -53,6 +54,14 @@ export async function renderFloor(root, plantId, openMachineId = null) {
         ${legend}
         <span class="legend-item"><span class="dot maintenance"></span> needs maintenance</span>
         <span class="legend-item"><span class="dot inspection"></span> needs inspection</span>
+      </div>
+      <div class="legend" id="status-legend">
+        <span class="legend-item"><strong>Status strip:</strong></span>
+        <span class="legend-item"><span class="mstatus-key st-normal"></span> normal (green)</span>
+        <span class="legend-item"><span class="mstatus-key st-inspection"></span> inspection (yellow)</span>
+        <span class="legend-item"><span class="mstatus-key st-maintenance"></span> maintenance (red)</span>
+        <span class="legend-item"><span class="mstatus-key st-no_data"></span> not judged (grey)</span>
+        <span class="legend-item hint">square colour = machine type · schematic layout, not a measured floor plan</span>
         <span class="legend-item hint">check-in of ${esc(prettyDay(day))}</span>
       </div>
       <div class="floor">${floor}</div>
@@ -86,6 +95,22 @@ export async function renderFloor(root, plantId, openMachineId = null) {
       ? `<h3>Check-in tasks · ${esc(day)}</h3><ul class="tasks">${mine.map((t) => taskCardHTML(t, { showMachine: false })).join("")}</ul>`
       : "";
     bindCheckboxes(box, day, refreshTasks);
+  }
+
+  // Status strip (story: green / yellow / red), from the server's alert_rule evaluation for this morning.
+  async function drawStatus() {
+    let s;
+    try { s = await getJSON(`/api/plants/${plantId}/status?as_of=${encodeURIComponent(day)}`); } catch { return; }
+    root.querySelectorAll(".machine").forEach((btn) => {
+      const st = s.machines[btn.dataset.id];
+      const strip = btn.querySelector(".mstatus");
+      if (!st || !strip) return;
+      const cls = st.status === "repaired" ? "normal" : st.status === "partial_baseline" ? "no_data" : st.status;
+      strip.className = `mstatus st-${cls}`;
+      strip.textContent = { normal: "OK", inspection: "Insp.", maintenance: "Maint.", no_data: "n/a" }[cls];
+      btn.title = `${btn.title.split(" — ")[0]} — ${st.label}`;
+      btn.dataset.status = st.status;
+    });
   }
 
   async function refreshTasks() {
@@ -124,5 +149,5 @@ export async function renderFloor(root, plantId, openMachineId = null) {
   root.querySelectorAll(".machine").forEach((btn) => { btn.onclick = () => open(btn.dataset.id); });
 
   if (openMachineId != null && plant.machines.some((m) => m.machine_id === openMachineId)) open(openMachineId);
-  await refreshTasks();
+  await Promise.all([refreshTasks(), drawStatus()]);
 }

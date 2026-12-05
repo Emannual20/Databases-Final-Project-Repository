@@ -15,6 +15,7 @@ export function dispose() { try { cy?.destroy(); } catch { /* gone */ } cy = nul
 export async function render(root, { signal }) {
   root.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Data layer</div><h1>Database analytics</h1>
+      <nav class="tabs"><a href="#/database" class="on">Schema &amp; integrity</a><a href="#/database/queries">Official query forms</a></nav>
       <p>The SQLite schema read from the live development database: every table, its class and row count, foreign keys,
       triggers and migrations. Integrity checks and query plans run on request.</p></div></div>
     <div id="db-kpis" class="kpis">${loadingBlock(90)}</div>
