@@ -1,0 +1,24 @@
+Fresh clone of feature/p7-machinex-interface (b7d5cfe): work-order checks against the running extended app
+public visitor create -> 401 Administrator access required. Public visitors can explore everything 
+Q7 technicians offered for machine 17 (Gütersloh): ['Murat Yilmaz', 'Tom Brown', 'Petra Lange']
+create with technician 6 (not covering Gütersloh) -> 400 Thomas Huber does not cover Gütersloh, so they cannot be assigned to this machine. Only technicians listed by Q7 for the machine's plant can be assigned.
+create -> 200 work order 1
+  -> done        400 Enter the time as YYYY-MM-DD HH:MM:SS, for example 2015-03-31 06:00:00.
+  -> planned     400 Enter the time as YYYY-MM-DD HH:MM:SS, for example 2015-03-31 06:00:00.
+  -> in_progress 400 Enter the time as YYYY-MM-DD HH:MM:SS, for example 2015-03-31 06:00:00.
+  -> done        400 Enter the time as YYYY-MM-DD HH:MM:SS, for example 2015-03-31 06:00:00.
+  -> done        400 Enter the time as YYYY-MM-DD HH:MM:SS, for example 2015-03-31 06:00:00.
+  -> closed      400 Enter the time as YYYY-MM-DD HH:MM:SS, for example 2015-03-31 06:00:00.
+  -> requested   400 The work order is already requested.
+row in SQLite: [(1, 17, None, 'requested', None, None)]
+(time field corrected to event_ts; same work order 1)
+  -> done        409 illegal status change: requested -> done
+  -> planned     200 None
+  -> in_progress 200 None
+  -> done        409 CHECK constraint failed: status NOT IN ('done', 'closed') OR
+           (completed_ts IS NOT NULL AND technician_note IS NOT NULL
+            AND length(trim(technician_note)) > 0)
+  -> done        200 None
+  -> closed      200 None
+  -> requested   409 illegal status change: closed -> requested
+row in SQLite: [(1, 17, 2, 'closed', '2015-03-31 07:00:00', '2015-03-31 08:00:00', '2015-03-31 15:00:00', '2015-03-31 16:00:00', 'Bearing replaced.')]
