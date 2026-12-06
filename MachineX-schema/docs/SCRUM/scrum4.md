@@ -1,4 +1,4 @@
-## Day 4 – Thursday, 06.12.2026
+## Day 4 – Sunday, 06.12.2026
 
 ### Meeting Attendance
 - All team members attended the meeting except Jom 
@@ -19,3 +19,5 @@
 - investigation for the missing parts
 - connecting interface and database 
 - determining normal machine values 
+
+
