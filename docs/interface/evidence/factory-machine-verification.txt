@@ -1,0 +1,11 @@
+Factory and machine verification: extended application API vs the team database (machinex.db built by ingest.py)
+as_of 2015-03-31 06:00:00
+
+Plant 1 Düsseldorf   machines DB= 25 2D= 25 3D= 25  status {'normal': 23, 'inspection': 2}  OK
+Plant 2 Gütersloh    machines DB= 20 2D= 20 3D= 20  status {'normal': 16, 'maintenance': 1, 'inspection': 1, 'repaired': 2}  OK
+Plant 3 Bielefeld    machines DB= 24 2D= 24 3D= 24  status {'normal': 20, 'maintenance': 3, 'repaired': 1}  OK
+Plant 4 Cologne      machines DB= 23 2D= 23 3D= 23  status {'normal': 19, 'inspection': 3, 'repaired': 1}  OK
+Plant 5 Frankfurt    machines DB=  8 2D=  8 3D=  8  status {'normal': 6, 'maintenance': 1, 'inspection': 1}  OK
+
+Total machines checked: 100 (team DB has 100). Result: ALL CONSISTENT
+Checked per machine: plant membership, machine_id, machine_name, model (type), identical status in the 2D floor and 3D layout.

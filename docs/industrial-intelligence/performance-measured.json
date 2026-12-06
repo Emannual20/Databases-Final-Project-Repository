@@ -1,0 +1,244 @@
+{
+  "measured_at": "2026-12-03T23:20:09",
+  "runs": 5,
+  "base": "http://127.0.0.1:8002",
+  "machine": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel"
+  },
+  "results": [
+    {
+      "label": "Health",
+      "path": "/api/health",
+      "median_ms": 41.5,
+      "min_ms": 36.0,
+      "max_ms": 61.2,
+      "bytes": 306
+    },
+    {
+      "label": "Machine detail (as_of)",
+      "path": "/api/machines/17?as_of=2015-03-31",
+      "median_ms": 27.7,
+      "min_ms": 13.7,
+      "max_ms": 40.5,
+      "bytes": 5298
+    },
+    {
+      "label": "Daily report (read)",
+      "path": "/api/daily-report?date=2015-03-31",
+      "median_ms": 14.0,
+      "min_ms": 10.7,
+      "max_ms": 17.1,
+      "bytes": 13319
+    },
+    {
+      "label": "Daily report preview",
+      "path": "/api/daily-report/preview?date=2015-03-31",
+      "median_ms": 50.8,
+      "min_ms": 39.2,
+      "max_ms": 90.8,
+      "bytes": 186
+    },
+    {
+      "label": "Management overview, 7 days",
+      "path": "/api/analytics/overview?as_of=2015-03-31&period=7d",
+      "median_ms": 75.4,
+      "min_ms": 60.2,
+      "max_ms": 126.4,
+      "bytes": 9021
+    },
+    {
+      "label": "Management overview, 90 days",
+      "path": "/api/analytics/overview?as_of=2015-03-31&period=90d",
+      "median_ms": 225.5,
+      "min_ms": 177.1,
+      "max_ms": 256.4,
+      "bytes": 17611
+    },
+    {
+      "label": "Management overview + scenario, 30 days",
+      "path": "/api/analytics/overview?as_of=2015-03-31&period=30d&scenario=1",
+      "median_ms": 579.7,
+      "min_ms": 551.9,
+      "max_ms": 627.0,
+      "bytes": 26263
+    },
+    {
+      "label": "Machine list (100, risk-sorted)",
+      "path": "/api/machines?as_of=2015-03-31&sort=risk",
+      "median_ms": 64.5,
+      "min_ms": 53.0,
+      "max_ms": 96.5,
+      "bytes": 64665
+    },
+    {
+      "label": "Machine comparison (4)",
+      "path": "/api/machines/compare?ids=17,16,13,20&as_of=2015-03-31&period=30d",
+      "median_ms": 21.6,
+      "min_ms": 12.9,
+      "max_ms": 32.3,
+      "bytes": 4531
+    },
+    {
+      "label": "Telemetry raw, 7 days",
+      "path": "/api/machines/17/telemetry?as_of=2015-03-31&period=7d",
+      "median_ms": 13.9,
+      "min_ms": 12.6,
+      "max_ms": 36.8,
+      "bytes": 61243
+    },
+    {
+      "label": "Telemetry 6 h buckets, 90 days",
+      "path": "/api/machines/17/telemetry?as_of=2015-03-31&period=90d",
+      "median_ms": 46.7,
+      "min_ms": 36.4,
+      "max_ms": 51.5,
+      "bytes": 253124
+    },
+    {
+      "label": "Telemetry daily buckets, full history",
+      "path": "/api/machines/17/telemetry?as_of=2016-01-01&period=all",
+      "median_ms": 85.4,
+      "min_ms": 71.8,
+      "max_ms": 94.8,
+      "bytes": 266603
+    },
+    {
+      "label": "Telemetry comparison (3 machines, 30 days)",
+      "path": "/api/telemetry/compare?machines=17,16,13&metric=vibration&as_of=2015-03-31&period=30d",
+      "median_ms": 53.8,
+      "min_ms": 28.1,
+      "max_ms": 55.2,
+      "bytes": 232451
+    },
+    {
+      "label": "Lifecycle, full history",
+      "path": "/api/machines/17/lifecycle?as_of=2016-01-01&period=all",
+      "median_ms": 18.0,
+      "min_ms": 16.5,
+      "max_ms": 32.8,
+      "bytes": 49753
+    },
+    {
+      "label": "Machine risk + 60-day trend",
+      "path": "/api/machines/17/risk?as_of=2015-03-31",
+      "median_ms": 43.2,
+      "min_ms": 34.2,
+      "max_ms": 57.1,
+      "bytes": 65613
+    },
+    {
+      "label": "Fleet risk ranking",
+      "path": "/api/risk/overview?as_of=2015-03-31",
+      "median_ms": 82.2,
+      "min_ms": 67.6,
+      "max_ms": 93.5,
+      "bytes": 127387
+    },
+    {
+      "label": "Retrospective evaluation, Feb-May",
+      "path": "/api/risk/evaluation?as_of=2015-05-31&from=2015-02-01&to=2015-05-31&retrospective=1",
+      "median_ms": 826.6,
+      "min_ms": 767.1,
+      "max_ms": 885.4,
+      "bytes": 1676
+    },
+    {
+      "label": "State timeline, 1 machine, 7 days",
+      "path": "/api/states?scenario=1&as_of=2015-03-31&period=7d&machines=17",
+      "median_ms": 17.6,
+      "min_ms": 12.8,
+      "max_ms": 30.8,
+      "bytes": 55675
+    },
+    {
+      "label": "State timeline, 12 machines, 7 days",
+      "path": "/api/states?scenario=1&as_of=2015-03-31&period=7d&machines=13,14,15,16,17,18,19,20,21,22,23,24",
+      "median_ms": 56.2,
+      "min_ms": 50.6,
+      "max_ms": 62.8,
+      "bytes": 498368
+    },
+    {
+      "label": "OEE fleet, 7 days",
+      "path": "/api/oee?scenario=1&as_of=2015-03-31&period=7d&group_by=plant",
+      "median_ms": 529.3,
+      "min_ms": 499.3,
+      "max_ms": 632.4,
+      "bytes": 43690
+    },
+    {
+      "label": "OEE fleet, 30 days",
+      "path": "/api/oee?scenario=1&as_of=2015-03-31&period=30d&group_by=plant",
+      "median_ms": 1260.1,
+      "min_ms": 1225.2,
+      "max_ms": 1325.1,
+      "bytes": 102032
+    },
+    {
+      "label": "OEE by machine, 30 days",
+      "path": "/api/oee?scenario=1&as_of=2015-03-31&period=30d&group_by=machine",
+      "median_ms": 1285.7,
+      "min_ms": 1214.7,
+      "max_ms": 1817.9,
+      "bytes": 243750
+    },
+    {
+      "label": "Stop episode",
+      "path": "/api/episodes/1375",
+      "median_ms": 16.1,
+      "min_ms": 9.1,
+      "max_ms": 17.3,
+      "bytes": 2751
+    },
+    {
+      "label": "Reliability + scenario, 30 days",
+      "path": "/api/reliability?as_of=2015-03-31&period=30d&scenario=1",
+      "median_ms": 425.9,
+      "min_ms": 389.5,
+      "max_ms": 501.8,
+      "bytes": 3548
+    },
+    {
+      "label": "Maintenance calendar, 1 month + scenario",
+      "path": "/api/maintenance/calendar?as_of=2015-03-31&from=2015-03-01&to=2015-03-31&scenario=1",
+      "median_ms": 236.0,
+      "min_ms": 204.2,
+      "max_ms": 313.0,
+      "bytes": 230979
+    },
+    {
+      "label": "Technician suggestion",
+      "path": "/api/technicians/suggest?machine=17&component=comp2",
+      "median_ms": 10.2,
+      "min_ms": 8.3,
+      "max_ms": 30.6,
+      "bytes": 1618
+    },
+    {
+      "label": "Supply network + selection",
+      "path": "/api/supply-network?as_of=2015-03-31&plant=2",
+      "median_ms": 72.2,
+      "min_ms": 57.5,
+      "max_ms": 96.8,
+      "bytes": 11548
+    },
+    {
+      "label": "Plant layout + states",
+      "path": "/api/plants/2/layout?as_of=2015-03-31&scenario=1",
+      "median_ms": 116.8,
+      "min_ms": 106.9,
+      "max_ms": 135.3,
+      "bytes": 9636
+    },
+    {
+      "label": "Database overview",
+      "path": "/api/db/overview",
+      "median_ms": 79.4,
+      "min_ms": 69.6,
+      "max_ms": 115.6,
+      "bytes": 55681
+    }
+  ]
+}

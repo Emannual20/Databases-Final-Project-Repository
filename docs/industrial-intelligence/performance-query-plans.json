@@ -1,0 +1,112 @@
+{
+  "measured": true,
+  "runs_per_query": 5,
+  "queries": [
+    {
+      "key": "telemetry_range",
+      "title": "Sensor history of one machine over 30 days (machine explorer, sensor charts)",
+      "sql": "SELECT ts, volt, rotate, pressure, vibration FROM telemetry WHERE machine_id = 17 AND ts > '2015-03-01 06:00:00' AND ts <= '2015-03-31 06:00:00'",
+      "plan": [
+        "SEARCH telemetry USING INDEX sqlite_autoindex_telemetry_1 (machine_id=? AND ts>? AND ts<?)"
+      ],
+      "rows": 720,
+      "median_ms": 2.04,
+      "min_ms": 1.97,
+      "runs": 5
+    },
+    {
+      "key": "drift_window",
+      "title": "Rule-model drift for all machines on one morning (window function over sensor_day)",
+      "sql": "SELECT machine_id, report_day, SUM(volt_sum) OVER w / SUM(readings) OVER w AS volt_base FROM sensor_day WHERE report_day BETWEEN '2015-03-24' AND '2015-03-31' WINDOW w AS (PARTITION BY machine_id ORDER BY julianday(report_day) RANGE BETWEEN 7 PRECEDING AND 1 PRECEDING)",
+      "plan": [
+        "CO-ROUTINE (subquery-2)",
+        "SEARCH sensor_day USING PRIMARY KEY (ANY(machine_id) AND report_day>? AND report_day<?)",
+        "USE TEMP B-TREE FOR LAST TERM OF ORDER BY",
+        "SCAN (subquery-2)"
+      ],
+      "rows": 800,
+      "median_ms": 3.23,
+      "min_ms": 3.11,
+      "runs": 5
+    },
+    {
+      "key": "drift_raw",
+      "title": "Same morning computed from raw telemetry (original predictive.py query)",
+      "sql": "SELECT m.machine_id, AVG(CASE WHEN t.ts > '2015-03-30 06:00:00' THEN t.volt END), AVG(CASE WHEN t.ts <= '2015-03-30 06:00:00' THEN t.volt END) FROM machine m JOIN telemetry t ON t.machine_id = m.machine_id AND t.ts > '2015-03-23 06:00:00' AND t.ts <= '2015-03-31 06:00:00' GROUP BY m.machine_id",
+      "plan": [
+        "SCAN m",
+        "SEARCH t USING INDEX sqlite_autoindex_telemetry_1 (machine_id=? AND ts>? AND ts<?)"
+      ],
+      "rows": 100,
+      "median_ms": 12.32,
+      "min_ms": 10.07,
+      "runs": 5
+    },
+    {
+      "key": "failure_pareto",
+      "title": "Pareto of failure causes with a cumulative window sum (dashboard)",
+      "sql": "WITH c AS (SELECT component_code AS cause, COUNT(*) AS n FROM failure_event WHERE ts <= '2015-12-31 06:00:00' GROUP BY 1) SELECT cause, n, SUM(n) OVER (ORDER BY n DESC ROWS UNBOUNDED PRECEDING) * 100.0 / SUM(n) OVER () FROM c",
+      "plan": [
+        "CO-ROUTINE (subquery-3)",
+        "CO-ROUTINE (subquery-4)",
+        "CO-ROUTINE c",
+        "SEARCH failure_event USING INDEX ix_failure_event_ts (ts<?)",
+        "USE TEMP B-TREE FOR GROUP BY",
+        "SCAN c",
+        "SCAN (subquery-4)",
+        "USE TEMP B-TREE FOR ORDER BY",
+        "SCAN (subquery-3)"
+      ],
+      "rows": 4,
+      "median_ms": 0.78,
+      "min_ms": 0.65,
+      "runs": 5
+    },
+    {
+      "key": "fleet_failures_by_time",
+      "title": "Fleet failures in a time range (uses ix_failure_event_ts)",
+      "sql": "SELECT machine_id, COUNT(*) FROM failure_event WHERE ts > '2015-03-01' AND ts <= '2015-04-01' GROUP BY machine_id",
+      "plan": [
+        "SEARCH failure_event USING INDEX ix_failure_event_ts (ts>? AND ts<?)",
+        "USE TEMP B-TREE FOR GROUP BY"
+      ],
+      "rows": 50,
+      "median_ms": 0.3,
+      "min_ms": 0.28,
+      "runs": 5
+    },
+    {
+      "key": "oee_clip",
+      "title": "OEE time aggregation with interval clipping (scenario 1, one week)",
+      "sql": "SELECT state_code, SUM(MAX(0.0, (julianday(MIN(end_ts, '2015-03-31 06:00:00')) - julianday(MAX(start_ts, '2015-03-24 06:00:00'))) * 86400)) FROM state_interval WHERE scenario_id = 1 AND end_ts > '2015-03-24 06:00:00' AND start_ts < '2015-03-31 06:00:00' GROUP BY state_code",
+      "plan": [
+        "SEARCH state_interval USING INDEX ix_state_interval_shift (scenario_id=?)",
+        "USE TEMP B-TREE FOR GROUP BY"
+      ],
+      "rows": 10,
+      "median_ms": 126.14,
+      "min_ms": 112.77,
+      "runs": 5
+    },
+    {
+      "key": "supply_reach",
+      "title": "Downstream reach of Warendorf (recursive CTE over plant_supply)",
+      "sql": "WITH RECURSIVE r(p, d) AS (SELECT receiver_plant_id, 1 FROM plant_supply WHERE supplier_plant_id = 2 UNION SELECT ps.receiver_plant_id, r.d + 1 FROM plant_supply ps JOIN r ON ps.supplier_plant_id = r.p WHERE r.d < 10) SELECT p, MIN(d) FROM r GROUP BY p",
+      "plan": [
+        "CO-ROUTINE r",
+        "SETUP",
+        "SEARCH plant_supply USING COVERING INDEX sqlite_autoindex_plant_supply_1 (supplier_plant_id=?)",
+        "RECURSIVE STEP",
+        "SCAN r",
+        "SEARCH ps USING COVERING INDEX sqlite_autoindex_plant_supply_1 (supplier_plant_id=?)",
+        "SCAN r",
+        "USE TEMP B-TREE FOR GROUP BY"
+      ],
+      "rows": 4,
+      "median_ms": 0.25,
+      "min_ms": 0.24,
+      "runs": 5
+    }
+  ],
+  "note": "Timings measured live on this database by this server process (median of 5 runs, warm cache)."
+}
