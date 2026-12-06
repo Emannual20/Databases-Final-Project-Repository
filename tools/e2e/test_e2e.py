@@ -1,0 +1,358 @@
+"""
+Browser end-to-end tests (Playwright, system Chrome, headless).
+
+  * runs the real backend on a TEMPORARY COPY of the development database
+    on a free 127.0.0.1 port (the dev database itself is never written)
+  * every module route renders without console errors, page errors or
+    failed requests
+  * offline: any request to a host other than 127.0.0.1 fails the test
+    (all libraries are vendored; no CDN, no telemetry)
+  * opening the check-in / predictive pages sends no POST (audited defect)
+  * shared selection, Simulation mode, 2D factory fallback, plan creation
+    with conflict detection, theme switch
+  * public read-only mode by default; a throw-away administrator (random
+    password, temporary auth database) signs in through the real dialog
+
+    python tools/e2e/test_e2e.py            (needs: pip install playwright; Chrome)
+"""
+import os
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+DEV_DB = Path(os.environ.get("MACHINEX_DEV_DB", Path(os.environ.get("LOCALAPPDATA", "")) / "MachineX" / "machinex-dev-v5.db"))
+APPROVED = ["Düsseldorf", "Gütersloh", "Bielefeld", "Cologne", "Frankfurt"]
+OBSOLETE = ["Ahlen", "Warendorf", "Beckum", "Soest", "Lauingen", "Bavaria", "Stefan"]
+
+ROUTES = ["#/overview", "#/reports", "#/", "#/site/2", "#/view", "#/explorer", "#/machine/17", "#/machine/17/sensors",
+          "#/machine/17/lifecycle", "#/machine/17/risk", "#/factory3d", "#/network", "#/sensors", "#/predictive",
+          "#/lifecycle", "#/risk", "#/planning", "#/oee", "#/scenarios", "#/database"]
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+@unittest.skipUnless(DEV_DB.is_file(), f"development database not found at {DEV_DB}")
+class E2E(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        db = cls.db = Path(cls.tmp.name) / "e2e.db"
+        src = sqlite3.connect(f"{DEV_DB.resolve().as_uri()}?mode=ro", uri=True)
+        dst = sqlite3.connect(db)
+        src.backup(dst)
+        dst.close()
+        src.close()
+        sys.path.insert(0, str(ROOT / "UI" / "backend"))
+        import auth
+        auth.AUTH_DB = Path(cls.tmp.name) / "e2e-auth.db"            # what app.py derives from --db
+        cls.admin_pw = secrets.token_urlsafe(18)
+        auth.set_password("e2e-admin", cls.admin_pw)
+        cls.port = free_port()
+        cls.base = f"http://127.0.0.1:{cls.port}/"
+        cls.server = subprocess.Popen([sys.executable, str(ROOT / "UI" / "backend" / "app.py"), "--port", str(cls.port), "--db", str(db)],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(cls.base + "api/health", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.2)
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch(channel="chrome", headless=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls.server.terminate()
+        cls.server.wait(10)
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.ctx = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        self.page = self.ctx.new_page()
+        self.errors, self.external, self.failed, self.posts = [], [], [], []
+        self.page.on("console", lambda m: m.type == "error" and self.errors.append(m.text))
+        self.page.on("pageerror", lambda e: self.errors.append(f"pageerror: {e}"))
+        self.page.on("requestfailed", lambda r: not r.url.startswith(self.base) or self.failed.append(f"{r.url} {r.failure}"))
+        self.page.on("request", lambda r: r.method == "POST" and self.posts.append(r.url))
+
+        def guard(route):
+            if route.request.url.startswith(self.base):
+                route.continue_()
+            else:
+                self.external.append(route.request.url)
+                route.abort()
+        self.page.route("**/*", guard)
+
+    def tearDown(self):
+        self.ctx.close()
+
+    def go(self, hash_, settle=1500):
+        self.page.goto(self.base + hash_)
+        self.page.wait_for_load_state("networkidle")
+        self.page.wait_for_timeout(settle)
+
+    def assertClean(self, where):
+        self.assertEqual(self.errors, [], f"console errors on {where}")
+        self.assertEqual(self.failed, [], f"failed requests on {where}")
+        self.assertEqual(self.external, [], f"external requests on {where}")
+        self.assertEqual(self.page.locator("#view .notice.err").count(), 0, f"error panel on {where}")
+
+    def sign_in(self):
+        """Administrator sign-in through the header button and the dialog, like a person."""
+        self.page.click('[data-auth="login"]')
+        self.page.fill('#login-form [name="username"]', "e2e-admin")
+        self.page.fill('#login-form [name="password"]', self.admin_pw)
+        self.page.click('#login-form [type="submit"]')
+        self.page.wait_for_selector(".auth-chip.admin", timeout=15000)
+        self.page.wait_for_timeout(800)
+        self.posts.clear()                         # the login POST is not a data write
+
+    def set_ctx(self, **kv):
+        import json
+        self.page.goto(self.base)
+        self.page.evaluate("kv => localStorage.setItem('machinex.ctx', JSON.stringify(Object.assign({machine: 17, period: '7d', mode: 'historical'}, kv)))", kv)
+        _ = json
+
+    def test_01_every_route_renders_offline_and_clean(self):
+        for mode in ({"mode": "historical"}, {"mode": "simulation", "scenario": 1}):
+            self.set_ctx(**mode)
+            for r in ROUTES:
+                with self.subTest(route=r, mode=mode["mode"]):
+                    self.errors.clear()
+                    self.go(r)
+                    self.assertGreater(len(self.page.locator("#view").inner_text()), 150, r)
+                    self.assertClean(f"{r} ({mode['mode']})")
+
+    def test_02_viewing_never_posts(self):
+        self.set_ctx()
+        for r in ["#/", "#/predictive", "#/site/2", "#/overview", "#/planning", "#/oee", "#/risk"]:
+            self.go(r)
+        self.assertEqual(self.posts, [], "a page sent a POST just by being viewed")
+
+    def test_03_shared_selection_explorer_to_machine_page(self):
+        self.set_ctx()
+        self.go("#/explorer")
+        self.page.locator(".tabulator-row", has_text="Line Station").first.dblclick()
+        self.page.wait_for_url("**#/machine/*")
+        mid = self.page.url.rsplit("/", 1)[-1]
+        self.page.wait_for_timeout(800)
+        self.assertEqual(self.page.locator("#c-machine").input_value(), mid)
+        self.go("#/lifecycle")
+        self.assertIn(f"#{mid}", self.page.locator("h1").inner_text())
+        self.assertClean("selection")
+
+    def test_04_simulation_mode_shows_oee_and_historical_explains(self):
+        self.set_ctx()
+        self.go("#/oee")
+        self.assertIn("cannot compute OEE", self.page.locator("#view").inner_text())
+        self.page.click("#c-sim")
+        self.page.wait_for_selector("#o-kpis .kpi-value", timeout=20000)
+        txt = self.page.locator("#o-kpis").inner_text()
+        self.assertIn("OEE", txt)
+        self.assertRegex(txt, r"\d+\.\d %")
+        self.assertClean("oee")
+
+    def test_05_factory_2d_plan_selects_machine(self):
+        self.set_ctx(plant=2)
+        self.go("#/factory3d")
+        self.page.check("#f-2d")
+        self.page.wait_for_selector(".m2d")
+        self.page.locator('.m2d[data-id="16"]').click()
+        self.page.wait_for_timeout(500)
+        self.assertEqual(self.page.locator("#c-machine").input_value(), "16")
+        self.assertIn("Machining Centre 2", self.page.locator("#f-sel").inner_text())
+        self.assertClean("factory")
+
+    def test_06_3d_scene_renders(self):
+        self.set_ctx(plant=2)
+        self.go("#/factory3d", settle=2500)
+        self.assertEqual(self.page.locator("#f-wrap canvas").count(), 1)
+        self.assertIn("draw calls", self.page.locator("#f-perf").inner_text())
+        self.assertClean("3d")
+
+    def test_07_plan_create_and_conflict(self):
+        self.set_ctx()
+        self.go("#/planning", settle=2500)
+        self.sign_in()
+        f = self.page.locator("#pl-f")
+        f.locator('[name="machine_id"]').select_option("17")
+        f.locator('[name="component_code"]').select_option("comp2")
+        f.locator('[name="title"]').fill("E2E spindle check")
+        f.locator('[name="planned_start"]').fill("2015-04-02T09:00")
+        f.locator('[name="planned_end"]').fill("2015-04-02T11:00")
+        self.page.wait_for_timeout(600)
+        self.page.click("#pl-validate")
+        self.page.wait_for_selector("#pl-check .notice")
+        self.assertFalse(self.page.locator("#pl-save").is_disabled())
+        self.page.click("#pl-save")
+        self.page.wait_for_timeout(1200)
+        self.assertIn("saved", self.page.locator("#toast").inner_text())
+        # Same machine, overlapping time: blocked.
+        f.locator('[name="title"]').fill("E2E overlapping job")
+        f.locator('[name="planned_start"]').fill("2015-04-02T10:00")
+        self.page.click("#pl-validate")
+        self.page.wait_for_selector("#pl-check .notice.err")
+        self.assertTrue(self.page.locator("#pl-save").is_disabled())
+        self.assertIn("already has", self.page.locator("#pl-check").inner_text())
+        self.assertEqual(self.errors, [])          # the conflict notice above is the expected result
+
+    def test_08_dark_theme(self):
+        self.set_ctx()
+        self.go("#/overview")
+        self.page.click("#c-theme")
+        self.page.wait_for_timeout(1500)
+        self.assertEqual(self.page.evaluate("document.documentElement.dataset.theme"), "dark")
+        bg = self.page.evaluate("getComputedStyle(document.body).backgroundColor")
+        self.assertEqual(bg, "rgb(11, 15, 20)")
+        self.assertClean("dark theme")
+
+    def test_09_record_tasks_is_explicit(self):
+        self.set_ctx()
+        self.page.evaluate("localStorage.setItem('machinex.day', '2015-04-20')")
+        self.go("#/predictive")
+        self.sign_in()
+        before = self.page.locator("#pd-kpis").inner_text()
+        if self.page.locator("#record-tasks").count():
+            self.assertEqual(self.posts, [])
+            self.page.click("#record-tasks")
+            self.page.wait_for_timeout(1500)
+            self.assertTrue(any(p.endswith("/api/daily-report/generate") for p in self.posts))
+            self.assertNotEqual(before, self.page.locator("#pd-kpis").inner_text())
+        self.assertClean("record tasks")
+
+    # ---- alignment (D-01, D-02, D-03, D-08, 3D selection) --------------
+    def _hash(self):
+        import hashlib
+        return hashlib.sha256(self.db.read_bytes()).hexdigest()
+
+    def test_10_real_webgl_click_selects_the_right_machine(self):
+        """Clicks the WebGL canvas itself (raycast picking), not the 2D fallback."""
+        for plant, mid, name in ((2, 17, "Machining Centre 3"), (5, None, None), (1, None, None)):
+            with self.subTest(plant=plant):
+                self.set_ctx(plant=plant, machine=None)
+                # requests of the previous page cancelled by THIS deliberate navigation are not failures
+                self.failed[:] = [f for f in self.failed if "ERR_ABORTED" not in f]
+                self.go(f"?r=3d{plant}#/factory3d", settle=2500)    # full reload: hash-only navigation keeps the old context
+                self.failed[:] = [f for f in self.failed if "ERR_ABORTED" not in f]
+                self.assertEqual(self.page.locator("#f-wrap canvas").count(), 1, "WebGL canvas missing (2D fallback?)")
+                self.page.wait_for_function("window.__mx3d && window.__mx3d.plantId === %d" % plant, timeout=15000)
+                machines = self.page.evaluate("p => fetch(`/api/plants/${p}/machines`).then(r => r.json())", plant)["machines"]
+                if mid is None:
+                    mid, name = machines[len(machines) // 2]["machine_id"], machines[len(machines) // 2]["machine_name"]
+                self.page.locator('#f-wrap [data-v="top"]').click()
+                self.page.wait_for_timeout(600)
+                pos = self.page.evaluate("id => window.__mx3d.screenPos(id)", mid)
+                self.assertTrue(pos and pos["visible"], pos)
+                self.page.mouse.click(pos["x"], pos["y"])
+                self.page.wait_for_timeout(700)
+                self.assertEqual(self.page.locator("#c-machine").input_value(), str(mid))
+                self.assertIn(name, self.page.locator("#f-sel").inner_text())
+                plants = self.page.evaluate("() => fetch('/api/plants').then(r => r.json())")
+                city = next(p["city"] for p in plants if p["plant_id"] == plant)
+                self.assertIn(city, self.page.locator("h1").inner_text())
+                mid = name = None
+        self.assertClean("3d selection")
+
+    def test_11_approved_names_on_screen(self):
+        self.set_ctx()
+        self.page.evaluate("localStorage.setItem('machinex.day', '2015-03-31')")
+        seen = ""
+        for r in ("#/", "#/network", "#/overview", "#/explorer", "#/planning", "#/factory3d", "#/predictive", "#/reports"):
+            self.go(r, settle=1800)
+            txt = self.page.locator("body").inner_text()
+            for old in OBSOLETE:
+                self.assertNotIn(old, txt, f"{old} on {r}")
+            seen += txt
+        for city in APPROVED:
+            self.assertIn(city, seen)
+        self.go("#/", settle=2000)
+        daily = self.page.locator("#daily").inner_text()
+        self.assertIn("Tom Brown", daily)                      # Gütersloh's mechanical technician
+        self.assertEqual(self.page.locator("#map .site").count(), 5)
+        self.page.locator('#map .site[data-id="5"]').click()     # Frankfurt node is selectable
+        self.page.wait_for_url("**#/site/5")
+        self.assertClean("names")
+
+    def test_12_browsing_never_changes_the_database_file(self):
+        h = self._hash()
+        self.set_ctx()
+        for r in ("#/", "#/predictive", "#/overview", "#/machine/17", "#/machine/17/lifecycle", "#/site/2", "#/risk", "#/oee"):
+            self.go(r, settle=900)
+        self.page.evaluate("localStorage.setItem('machinex.day', '2015-04-01')")
+        self.go("#/", settle=1200)
+        self.page.reload()
+        self.page.wait_for_load_state("networkidle")
+        self.page.wait_for_timeout(1200)
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self._hash(), h, "viewing pages modified the database")
+
+    # ---- public demo mode / administrator mode -------------------------
+    def test_13_public_mode_disables_every_write_control(self):
+        h = self._hash()
+        self.set_ctx()
+        self.go("#/", settle=2000)
+        self.assertEqual(self.page.locator(".auth-chip").inner_text().strip(), "Public Demo — Read Only")
+        for route in ("#/", "#/predictive", "#/planning", "#/scenarios"):
+            self.go(route, settle=2200)
+            gated = self.page.locator("[data-admin]")
+            for i in range(gated.count()):
+                el = gated.nth(i)
+                with self.subTest(route=route, i=i):
+                    self.assertTrue(el.is_disabled())
+                    self.assertTrue((el.get_attribute("title") or "").startswith("Administrator access required"))
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self._hash(), h)
+        self.assertClean("public mode")
+
+    def test_14_admin_login_enables_and_logout_disables(self):
+        self.set_ctx()
+        self.go("#/scenarios", settle=2200)
+        self.assertTrue(self.page.locator("#sc-go").is_disabled())
+        self.sign_in()
+        self.assertEqual(self.page.locator(".auth-chip").inner_text().strip(), "● Administrator Mode")
+        self.assertFalse(self.page.locator("#sc-go").is_disabled())
+        cookies = [c for c in self.ctx.cookies() if c["name"] == "machinex_session"]
+        self.assertEqual(len(cookies), 1)
+        self.assertTrue(cookies[0]["httpOnly"])
+        self.assertEqual(cookies[0]["sameSite"], "Strict")
+        self.assertNotIn("machinex_session", self.page.evaluate("document.cookie"))
+        self.assertEqual(self.page.evaluate("Object.keys(localStorage).filter(k => /csrf|session|token/i.test(k))"), [])
+        self.page.click('[data-auth="logout"]')
+        self.page.wait_for_selector(".auth-chip.public", timeout=10000)
+        self.page.wait_for_timeout(800)
+        self.assertTrue(self.page.locator("#sc-go").is_disabled())
+        self.assertClean("login / logout")
+
+    def test_15_wrong_password_shows_a_generic_message(self):
+        self.set_ctx()
+        self.go("#/overview")
+        self.page.click('[data-auth="login"]')
+        self.page.fill('#login-form [name="username"]', "e2e-admin")
+        self.page.fill('#login-form [name="password"]', "not-the-password-0")
+        self.page.click('#login-form [type="submit"]')
+        self.page.wait_for_timeout(2500)
+        self.assertEqual(self.page.locator(".login-msg").inner_text().strip(), "Invalid username or password.")
+        self.assertEqual(self.page.locator(".auth-chip.public").count(), 1)
+        self.errors = [e for e in self.errors if "401" not in e]     # the browser logs the refused request itself
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

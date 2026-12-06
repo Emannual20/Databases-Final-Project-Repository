@@ -1,0 +1,394 @@
+"""
+Non-destructive schema v4 migration for a DEVELOPMENT copy of machinex.db.
+
+    python UI/backend/industrial/migrate.py --source <runtime machinex.db> --db <new dev db>
+    python UI/backend/industrial/migrate.py --db <dev db>                 # migrate an existing copy
+
+Safety rules:
+  * --source is opened read-only and copied with SQLite's online backup
+    API (a consistent snapshot even while the original app is running).
+  * An existing --db is never overwritten by --source.
+  * The migration refuses to run on a database whose path equals --protect
+    (default: the runtime database of the original app, if given).
+  * Before and after, every ORIGINAL table is fingerprinted (row count +
+    SHA-256 over all rows in primary-key order). The run fails if any
+    original table changed.
+  * Everything runs in transactions; integrity_check and foreign_key_check
+    run at the end.
+"""
+import argparse
+import hashlib
+import json
+import sqlite3
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BACKEND = HERE.parent
+sys.path.insert(0, str(BACKEND))
+
+from industrial import generator, network, rules  # noqa: E402
+
+SCHEMA_DIR = BACKEND.parent.parent / "MachineX-schema"
+MIGRATION = SCHEMA_DIR / "migrations" / "004_industrial_extension.sql"
+MIGRATION_V5 = SCHEMA_DIR / "migrations" / "005_story_alignment.sql"
+MIGRATION_V6 = SCHEMA_DIR / "migrations" / "006_work_order_transitions.sql"
+STATUS_TRIGGER = "trg_work_order_status_transitions"
+ORIGINAL_TABLES = ["plant", "machine_type", "plant_machine_type", "product_series", "plant_supply", "machine",
+                   "component", "technician", "technician_assignment", "alert_rule", "telemetry", "error_event",
+                   "failure_event", "maintenance_event", "alert", "work_order", "quarantine"]
+SOURCE_TABLES = ["telemetry", "error_event", "failure_event", "maintenance_event"]
+
+DEFAULT_SCENARIOS = [
+    {"code": "baseline-2015h1", "name": "Baseline operations · Jan–Jun 2015", "profile": "normal",
+     "seed": 20150101, "start_day": "2015-01-01", "end_day": "2015-06-30"},
+    {"code": "breakdowns-spring", "name": "Frequent breakdowns · Mar–Apr 2015", "profile": "frequent_breakdowns",
+     "seed": 777, "start_day": "2015-03-01", "end_day": "2015-04-30"},
+    {"code": "tech-shortage-spring", "name": "Technician shortage · Mar–Apr 2015", "profile": "technician_shortage",
+     "seed": 4242, "start_day": "2015-03-01", "end_day": "2015-04-30"},
+]
+
+SENSOR_DAY_SQL = """
+INSERT INTO sensor_day
+SELECT machine_id, date(ts, '-6 hours', '-1 seconds', '+1 day') AS report_day, COUNT(*),
+       SUM(volt), SUM(volt * volt), MIN(volt), MAX(volt),
+       SUM(rotate), SUM(rotate * rotate), MIN(rotate), MAX(rotate),
+       SUM(pressure), SUM(pressure * pressure), MIN(pressure), MAX(pressure),
+       SUM(vibration), SUM(vibration * vibration), MIN(vibration), MAX(vibration)
+FROM telemetry
+GROUP BY machine_id, report_day
+"""
+
+
+def fingerprint(conn, table: str) -> dict:
+    pk = [r[1] for r in sorted(conn.execute(f"PRAGMA table_info({table})"), key=lambda r: r[5]) if r[5]]
+    order = ", ".join(pk) if pk else "rowid"
+    h, n = hashlib.sha256(), 0
+    for row in conn.execute(f"SELECT * FROM {table} ORDER BY {order}"):
+        h.update(repr(tuple(row)).encode())
+        n += 1
+    return {"rows": n, "sha256": h.hexdigest()}
+
+
+def backup(source: Path, target: Path):
+    if target.exists():
+        raise SystemExit(f"refusing to overwrite existing {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    src = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
+    dst = sqlite3.connect(target)
+    src.backup(dst)
+    dst.close()
+    src.close()
+
+
+def migrate(db: Path, scenarios=True, log=print) -> dict:
+    conn = sqlite3.connect(db, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    report = {"database": str(db), "started_at": datetime.now().isoformat(timespec="seconds"), "steps": []}
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= 4:
+        log(f"already at schema v{version}; nothing to migrate")
+        report["skipped"] = True
+        return report
+    if version != 3:
+        raise SystemExit(f"expected schema v3, found v{version}")
+
+    t = time.perf_counter()
+    before = {tb: fingerprint(conn, tb) for tb in ORIGINAL_TABLES}
+    report["steps"].append(("fingerprint original tables", round(time.perf_counter() - t, 2)))
+    log(f"fingerprinted {len(before)} original tables")
+
+    sql = MIGRATION.read_text(encoding="utf-8")
+    checksum = hashlib.sha256(sql.encode()).hexdigest()
+    t = time.perf_counter()
+    conn.executescript("BEGIN;\n" + sql + f"""
+        INSERT INTO schema_migration (version, name, checksum, applied_at)
+        VALUES (4, '004_industrial_extension', '{checksum}', '{datetime.now():%Y-%m-%d %H:%M:%S}');
+        PRAGMA user_version = 4;
+        COMMIT;""")
+    report["steps"].append(("apply 004_industrial_extension.sql", round(time.perf_counter() - t, 2)))
+    log("schema v4 applied")
+
+    t = time.perf_counter()
+    with conn:
+        conn.execute(SENSOR_DAY_SQL)
+    n = conn.execute("SELECT COUNT(*) FROM sensor_day").fetchone()[0]
+    report["steps"].append((f"build sensor_day ({n} rows)", round(time.perf_counter() - t, 2)))
+    log(f"sensor_day: {n} rows")
+
+    t = time.perf_counter()
+    plants, machines = network.compute_layout(conn)
+    with conn:
+        conn.executemany("INSERT INTO plant_layout (plant_id, width_m, depth_m, note) VALUES (?, ?, ?, ?)", plants)
+        conn.executemany("""INSERT INTO machine_layout (machine_id, plant_id, zone_code, x_m, z_m, rotation_deg)
+                            VALUES (?, ?, ?, ?, ?, ?)""", machines)
+    report["steps"].append((f"schematic layout ({len(machines)} machines)", round(time.perf_counter() - t, 2)))
+
+    if scenarios:
+        for s in DEFAULT_SCENARIOS:
+            t = time.perf_counter()
+            res = generator.generate(conn, **s)
+            report["steps"].append((f"scenario {s['code']}: {res['validation']['counts']}", round(time.perf_counter() - t, 2)))
+            log(f"scenario {s['code']} generated in {res['generation_ms']} ms: {res['validation']['counts']}")
+
+    conn.execute("ANALYZE")
+    after = {tb: fingerprint(conn, tb) for tb in ORIGINAL_TABLES}
+    changed = [tb for tb in ORIGINAL_TABLES if before[tb] != after[tb]]
+    report["original_tables"] = before
+    report["original_tables_changed"] = changed
+    report["integrity_check"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    report["foreign_key_violations"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    report["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    if changed:
+        raise SystemExit(f"ORIGINAL TABLES CHANGED: {changed}")
+    if report["integrity_check"] != "ok" or report["foreign_key_violations"]:
+        raise SystemExit(f"integrity problem: {report['integrity_check']}, fk={report['foreign_key_violations']}")
+    log("original tables unchanged; integrity_check ok; no foreign-key violations")
+    return report
+
+
+# Company tables that must equal the APPROVED schema.sql + seed.sql after v5.
+COMPANY_TABLES = ["plant", "machine_type", "plant_machine_type", "product_series", "plant_supply",
+                  "component", "technician", "technician_assignment"]
+# Columns of plant/technician that v5 must NOT change (names are the approved change).
+STABLE_SQL = {
+    "plant": "SELECT plant_id, role, employees, site_area_m2 FROM plant ORDER BY plant_id",
+    "technician": "SELECT technician_id, specialty, is_active, CASE WHEN technician_id = 1 THEN NULL ELSE full_name END "
+                  "FROM technician ORDER BY technician_id",
+}
+
+
+def approved_company(schema_dir: Path = SCHEMA_DIR) -> dict:
+    """The company tables as the approved schema.sql + seed.sql build them (in memory)."""
+    mem = sqlite3.connect(":memory:")
+    mem.executescript((schema_dir / "schema.sql").read_text(encoding="utf-8"))
+    mem.executescript((schema_dir / "seed.sql").read_text(encoding="utf-8"))
+    out = {t: [tuple(r) for r in mem.execute(f"SELECT * FROM {t} ORDER BY 1, 2")] for t in COMPANY_TABLES}
+    mem.close()
+    return out
+
+
+def _stable(conn) -> dict:
+    h = {t: hashlib.sha256(repr([tuple(r) for r in conn.execute(q)]).encode()).hexdigest() for t, q in STABLE_SQL.items()}
+    return h
+
+
+def migrate_v5(db: Path, regenerate=True, log=print) -> dict:
+    """v4 -> v5: approved names (T-10), plant_location, simulation corrections.
+
+    Source-history tables and every original table except plant/technician
+    are fingerprinted before and after and must be identical; plant and
+    technician must keep every column except the approved name changes, and
+    the company tables must then EQUAL the approved schema.sql + seed.sql.
+    """
+    conn = sqlite3.connect(db, timeout=30, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    report = {"database": str(db), "started_at": datetime.now().isoformat(timespec="seconds"), "steps": []}
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= 5:
+        log(f"already at schema v{version}; nothing to migrate")
+        conn.close()
+        return {**report, "skipped": True}
+    if version != 4:
+        raise SystemExit(f"expected schema v4, found v{version}")
+
+    unchanged_tables = [t for t in ORIGINAL_TABLES if t not in ("plant", "technician")]
+    t = time.perf_counter()
+    before = {tb: fingerprint(conn, tb) for tb in unchanged_tables}
+    stable_before = _stable(conn)
+    report["names_before"] = {
+        "plant": [tuple(r) for r in conn.execute("SELECT plant_id, city, state FROM plant ORDER BY plant_id")],
+        "technician_1": conn.execute("SELECT full_name FROM technician WHERE technician_id = 1").fetchone()[0]}
+    report["steps"].append(("fingerprint original tables", round(time.perf_counter() - t, 2)))
+
+    sql = MIGRATION_V5.read_text(encoding="utf-8")
+    checksum = hashlib.sha256(sql.encode()).hexdigest()
+    t = time.perf_counter()
+    conn.execute("PRAGMA foreign_keys = OFF")          # required by SQLite's table-rebuild procedure
+    conn.executescript("BEGIN;\n" + sql)
+    try:
+        problems = []
+        n_plant = conn.execute("SELECT COUNT(*) FROM plant").fetchone()[0]
+        if n_plant != 5:
+            problems.append(f"plant has {n_plant} rows after the rebuild (unexpected old identity?)")
+        fk = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if fk:
+            problems.append(f"{len(fk)} foreign-key violations")
+        approved = approved_company()
+        for tb in COMPANY_TABLES:
+            mine = [tuple(r) for r in conn.execute(f"SELECT * FROM {tb} ORDER BY 1, 2")]
+            if mine != approved[tb]:
+                problems.append(f"{tb} differs from the approved schema.sql/seed.sql")
+        if _stable(conn) != stable_before:
+            problems.append("a non-name column of plant/technician changed")
+        if problems:
+            raise RuntimeError("; ".join(problems))
+        conn.execute("INSERT INTO schema_migration (version, name, checksum, applied_at) VALUES (5, ?, ?, ?)",
+                     ("005_story_alignment", checksum, f"{datetime.now():%Y-%m-%d %H:%M:%S}"))
+        conn.execute("PRAGMA user_version = 5")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.close()
+        raise
+    conn.execute("PRAGMA foreign_keys = ON")
+    report["steps"].append(("apply 005_story_alignment.sql + verify against approved seed", round(time.perf_counter() - t, 2)))
+    report["names_after"] = {
+        "plant": [tuple(r) for r in conn.execute("SELECT plant_id, city, state FROM plant ORDER BY plant_id")],
+        "technician_1": conn.execute("SELECT full_name FROM technician WHERE technician_id = 1").fetchone()[0]}
+    log(f"schema v5 applied: {report['names_after']}")
+
+    if regenerate:
+        old = [dict(r) for r in conn.execute("""SELECT scenario_id, code, name, profile, seed, start_day, end_day,
+                                                generator_version, validation_json FROM operational_scenario ORDER BY scenario_id""")]
+        report["replaced_scenarios"] = [{k: (json.loads(v) if k == "validation_json" and v else v) for k, v in o.items()}
+                                        for o in old]
+        # v1.0 scenarios are kept in the pre-alignment backup; here they are
+        # replaced by the corrected generator with the SAME codes, seeds and ranges.
+        conn.execute("BEGIN")
+        conn.execute("DELETE FROM operational_scenario")
+        conn.execute("COMMIT")
+        conn.isolation_level = ""                      # generator uses `with conn:` transactions
+        specs = {o["code"]: o for o in old}
+        for s in DEFAULT_SCENARIOS:
+            t = time.perf_counter()
+            res = generator.generate(conn, **s)
+            v = res["validation"]
+            report["steps"].append((f"scenario {s['code']} ({generator.GENERATOR_VERSION})", round(time.perf_counter() - t, 2)))
+            report.setdefault("new_scenarios", []).append({"code": s["code"], "seed": s["seed"], "validation": v})
+            log(f"scenario {s['code']}: ok={v['ok']} {v['counts']}")
+        conn.isolation_level = None
+
+    conn.execute("ANALYZE")
+    after = {tb: fingerprint(conn, tb) for tb in unchanged_tables}
+    changed = [tb for tb in unchanged_tables if before[tb] != after[tb]]
+    report["original_tables"] = after
+    report["original_tables_changed"] = changed
+    report["integrity_check"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    report["foreign_key_violations"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    report["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    if changed:
+        raise SystemExit(f"ORIGINAL TABLES CHANGED: {changed}")
+    if report["integrity_check"] != "ok" or report["foreign_key_violations"]:
+        raise SystemExit(f"integrity problem: {report['integrity_check']}, fk={report['foreign_key_violations']}")
+    log("source and unchanged original tables identical; integrity_check ok; no foreign-key violations")
+    return report
+
+
+def migrate_v6(db: Path, log=print) -> dict:
+    """v5 -> v6: Person 5's work-order status-transition trigger (T-14).
+
+    Adds the trigger (or confirms an identical one from the team schema)
+    and aligns the extension's alert rules with Person 5's T-13 seed rules
+    (industrial/rules.py: add missing extension rules, switch off overlapping
+    baseline rules; no row deleted). Every other table is fingerprinted
+    before and after and must be identical; integrity_check and
+    foreign_key_check must pass; the migration is recorded in schema_migration.
+    """
+    conn = sqlite3.connect(db, timeout=30, isolation_level=None)
+    report = {"database": str(db), "started_at": datetime.now().isoformat(timespec="seconds")}
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= 6:
+        log(f"already at schema v{version}; nothing to migrate")
+        conn.close()
+        return {**report, "skipped": True}
+    if version != 5:
+        raise SystemExit(f"expected schema v5, found v{version}")
+    tables = [r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    before = {tb: fingerprint(conn, tb) for tb in tables}
+    sql = MIGRATION_V6.read_text(encoding="utf-8")
+    checksum = hashlib.sha256(sql.encode()).hexdigest()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        trigger_sql = sql[sql.index("CREATE TRIGGER"):].strip().rstrip(";")
+        existing = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+                                (STATUS_TRIGGER,)).fetchone()
+        if existing is None:
+            conn.execute(trigger_sql)
+            report["trigger"] = "installed"
+        elif " ".join(existing[0].split()) == " ".join(trigger_sql.split()):
+            # A database built from the team's schema.sql (Person 5's branch) already has it.
+            report["trigger"] = "already present, identical to 006"
+        else:
+            raise RuntimeError(f"{STATUS_TRIGGER} exists but differs from 006; refusing to replace it")
+        conn.execute("INSERT INTO schema_migration (version, name, checksum, applied_at) VALUES (6, ?, ?, ?)",
+                     ("006_work_order_transitions", checksum, f"{datetime.now():%Y-%m-%d %H:%M:%S}"))
+        conn.execute("PRAGMA user_version = 6")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        conn.close()
+        raise
+    # The extension's alert rules beside Person 5's T-13 seeds (industrial/rules.py).
+    rules_before = [tuple(r) for r in conn.execute("SELECT rule_code, rule_type, metric, threshold, is_active "
+                                                   "FROM alert_rule ORDER BY alert_rule_id")]
+    rconn = sqlite3.connect(db, timeout=30)
+    try:
+        report["alert_rules"] = rules.align_extension_rules(rconn)
+    finally:
+        rconn.close()
+    report["alert_rules"]["before"] = rules_before
+    report["alert_rules"]["after"] = [tuple(r) for r in conn.execute(
+        "SELECT rule_code, rule_type, metric, threshold, is_active FROM alert_rule ORDER BY alert_rule_id")]
+    after = {tb: fingerprint(conn, tb) for tb in tables}
+    report["tables_changed"] = [tb for tb in tables if before[tb] != after[tb]
+                                and tb not in ("schema_migration", "alert_rule")]
+    report["schema_migration_rows"] = after["schema_migration"]["rows"]
+    report["integrity_check"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    report["foreign_key_violations"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    report["trigger_installed"] = conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = ?", (STATUS_TRIGGER,)).fetchone()[0] == 1
+    report["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    if report["tables_changed"]:
+        raise SystemExit(f"TABLES CHANGED: {report['tables_changed']}")
+    if report["integrity_check"] != "ok" or report["foreign_key_violations"]:
+        raise SystemExit(f"integrity problem: {report['integrity_check']}, fk={report['foreign_key_violations']}")
+    log(f"schema v6: {STATUS_TRIGGER} {report['trigger']}; alert rules {report['alert_rules']['added']} added, "
+        f"deactivated {report['alert_rules']['deactivated']}; other tables unchanged; integrity_check ok")
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("--db", type=Path, required=True, help="development database to migrate")
+    ap.add_argument("--source", type=Path, help="copy this database (read-only, online backup) to --db first")
+    ap.add_argument("--protect", type=Path, action="append", default=[],
+                    help="a path that must never be migrated (the original runtime database)")
+    ap.add_argument("--no-scenarios", action="store_true", help="skip the three default scenarios")
+    ap.add_argument("--report", type=Path, help="write the migration report as JSON here")
+    ap.add_argument("--v5", action="store_true", help="also migrate v4 -> v5 (approved names, corrected generator)")
+    ap.add_argument("--v6", action="store_true",
+                    help="ONLY migrate v5 -> v6 (Person 5's work-order status trigger); nothing else runs")
+    a = ap.parse_args(argv)
+    if a.v6:
+        for p in a.protect:
+            if p.resolve() == a.db.resolve():
+                raise SystemExit("refusing: --db is a protected database")
+        rep = migrate_v6(a.db)
+        if a.report:
+            a.report.write_text(json.dumps(rep, indent=2, default=str), encoding="utf-8")
+        return 0
+    for p in a.protect + ([a.source] if a.source else []):
+        if p.resolve() == a.db.resolve():
+            raise SystemExit("refusing: --db is a protected/source database")
+    if a.source:
+        backup(a.source, a.db)
+        print(f"backed up {a.source} -> {a.db}")
+    rep = migrate(a.db, scenarios=not a.no_scenarios and not a.v5)
+    if a.v5:
+        rep = {"v4": rep, "v5": migrate_v5(a.db, regenerate=not a.no_scenarios)}
+    if a.report:
+        a.report.write_text(json.dumps(rep, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

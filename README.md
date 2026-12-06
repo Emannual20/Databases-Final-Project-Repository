@@ -15,9 +15,11 @@ uv run python serve.py --open
 ## Project structure
 
 - `MachineX-schema/` — the project, in the course layout (Module 7, Appendix C): `schema.sql`, `ingest.py`, `queries.sql`, `serve.py`, `tests/` and `docs/`.
+- `UI/` — the extended MachineX web application (Isa, built on Rayan's predictive maintenance app): a local Python backend on `127.0.0.1` and a browser frontend. It works on its own copy of the team database; see [`docs/industrial-intelligence/README.md`](docs/industrial-intelligence/README.md) for how to run it.
+- `docs/` — documentation for the extended application (`industrial-intelligence/`, `interface/`).
+- `tools/` — browser tests, documentation generator and performance measurements for the extended application.
+- `THIRD_PARTY.md` — licences of the JavaScript libraries bundled in `UI/frontend/vendor/`.
 - `.gitignore` — keeps built databases, downloaded data, caches and secrets out of Git. The scripts rebuild them.
-
-Work on other branches (for example the extended interface in `UI/`) comes into `main` only after the team agrees on it.
 
 ## Collaborators
 
