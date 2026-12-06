@@ -12,6 +12,7 @@ Run from the project root:
 """
 import contextlib
 import io
+import re
 import shutil
 import sqlite3
 import sys
@@ -302,6 +303,36 @@ class BulkLoadTriggerSwitchTests(PipelineTestCase):
             self.assertGreater(alerts_created, 0)
         finally:
             conn.close()
+
+
+class IndexTests(PipelineTestCase):
+    """T-16: ingest.py creates Person 4's query indexes from indexes.sql after the load."""
+
+    def expected_indexes(self) -> set:
+        text = ingest.INDEX_FILE.read_text(encoding="utf-8")
+        names = set(re.findall(r"CREATE INDEX IF NOT EXISTS (\w+)", text))
+        self.assertTrue(names, "indexes.sql defines no index")
+        return names
+
+    def index_names(self) -> set:
+        conn = sqlite3.connect(self.db)
+        try:
+            return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        finally:
+            conn.close()
+
+    def test_load_creates_the_query_indexes(self):
+        """after a load, every index named in indexes.sql exists"""
+        run_ingest(CLEAN, self.db)
+        self.assertLessEqual(self.expected_indexes(), self.index_names())
+
+    def test_second_run_keeps_the_indexes_and_adds_nothing(self):
+        """a second run does not fail on the existing indexes and inserts 0 rows"""
+        run_ingest(CLEAN, self.db)
+        before = counts(self.db)
+        run_ingest(CLEAN, self.db, rebuild=False)
+        self.assertEqual(counts(self.db), before)
+        self.assertLessEqual(self.expected_indexes(), self.index_names())
 
 
 if __name__ == "__main__":

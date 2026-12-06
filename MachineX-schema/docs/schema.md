@@ -315,7 +315,7 @@ Unique: `(source_file, line_no)`, so re-loading a bad file does not quarantine i
 | `ON DELETE RESTRICT` everywhere | History cannot be orphaned or silently deleted | Deleting needs deliberate order |
 | Composite foreign keys with `machine_id` | Same-machine consistency enforced by the database | Extra unique index on `telemetry`, `alert`, `work_order` |
 | Partial unique index on active alerts | One active alert per rule, no duplicates on re-import | Rule granularity may be refined with Person 5 |
-| No extra indexes beyond those created by `UNIQUE` | Person 4 must justify indexes with before/after query plans | Possible additions after benchmarking |
+| No extra indexes in `schema.sql` beyond those created by `UNIQUE` | The table design stays fixed; Person 4's query indexes live in `indexes.sql` and `ingest.py` creates them after the load | Person 4 justifies them with before/after query plans (T-16) |
 | Strict `>= 0` on sensors | Matches the data contract (negative = invalid) | Would reject legitimately negative sensors if that ever applied |
 
 ## 8. Scale and growth

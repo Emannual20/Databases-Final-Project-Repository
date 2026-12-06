@@ -11,7 +11,9 @@ What it does, in order:
   3. Loads machines, telemetry, errors, failures and maintenance.
      Every row is checked against docs/data-contract.md first. A row that
      fails goes to the quarantine table with the reason; loading carries on.
-  4. Prints counts and throughput (evidence for docs/benchmarks/).
+  4. Creates the query indexes from indexes.sql (Person 4) after the load,
+     so they do not slow down the bulk insert.
+  5. Prints counts and throughput (evidence for docs/benchmarks/).
 
 Run from the project root:
     uv run python ingest.py                       # build or top up machinex.db
@@ -33,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SCHEMA_FILE = ROOT / "schema.sql"
 SEED_FILE = ROOT / "seed.sql"
+INDEX_FILE = ROOT / "indexes.sql"   # Person 4's query indexes (T-16), kept out of schema.sql
 SCHEMA_VERSION = 3
 BATCH_SIZE = 10_000
 TS_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -120,6 +123,21 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SEED_FILE.read_text(encoding="utf-8"))
     conn.execute("PRAGMA foreign_keys = ON")  # executescript may reset connection state
     print(f"Created schema v{SCHEMA_VERSION} and seed data")
+
+
+def ensure_indexes(conn: sqlite3.Connection) -> None:
+    """Create the query indexes from indexes.sql (Person 4, T-16) after the load.
+
+    Building an index once over the loaded rows is faster than updating it on
+    every insert. Every statement uses IF NOT EXISTS, so a second run changes
+    nothing, and an existing machinex.db gets the indexes without a rebuild.
+    """
+    if not INDEX_FILE.exists():
+        return
+    start = time.perf_counter()
+    conn.executescript(INDEX_FILE.read_text(encoding="utf-8"))
+    conn.execute("PRAGMA foreign_keys = ON")  # executescript may reset connection state
+    print(f"Indexes from {INDEX_FILE.name} ready in {time.perf_counter() - start:.2f} s")
 
 
 def quarantine(conn, source_file: str, line_no: int, row: list, reason: str) -> None:
@@ -363,6 +381,7 @@ def main(argv=None) -> int:
         ]
         for name, table, fields, parse, sql in jobs:
             report.append((name, load_file(conn, args.raw / name, table, sql, parse, fields)))
+        ensure_indexes(conn)
 
         print(f"\n{'file':<20}{'rows read':>11}{'inserted':>11}{'skipped':>10}{'quarantined':>13}{'seconds':>10}{'rows/s':>11}")
         for name, s in report:
