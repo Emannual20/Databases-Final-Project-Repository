@@ -88,7 +88,7 @@ def one(conn, sql, params=()):
 
 
 def ensure_extension_rules(conn) -> int:
-    """The extension's four alert rules, added by rule_code if missing (industrial/rules.py)."""
+    """The extension's alert rules for sensors no team rule covers, added by rule_code (industrial/rules.py)."""
     return extension_rules.ensure_extension_rules(conn)
 
 
@@ -697,8 +697,8 @@ def main() -> int:
             elif added := ensure_extension_rules(conn):
                 print(f"Added {added} missing default alert rules to alert_rule (by rule_code)")
             if overlap := extension_rules.overlapping_baseline_rules(conn):
-                print(f"Warning: other active baseline rules overlap the extension's rules: {overlap}. "
-                      "Run UI/backend/industrial/migrate.py --db <db> --v6 (see industrial/rules.py).")
+                extension_rules.align_extension_rules(conn)
+                print(f"Switched off extension rules {overlap}: the team's baseline rule covers that sensor (T-13).")
         finally:
             conn.close()
     except sqlite3.Error as e:

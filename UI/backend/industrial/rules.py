@@ -9,18 +9,18 @@ predictive.DEFAULT_RULES: volt >= +8 %, rotate <= -10 %, pressure >= +15 %,
 vibration >= +15 % against the machine's 7-day baseline.
 
 Person 5's seeds add VIB_BASELINE_30 (vibration > +30 %, also
-baseline_deviation) and three absolute rules. Two active baseline rules for
-one metric would silently change the extension's vibration boundary, so in
-the EXTENSION's database copy only:
+baseline_deviation) and three absolute rules. Team decision (T-13, 6 Dec):
+one baseline rule per sensor, and the team's rule wins. So:
 
-  * missing extension rules are added (by rule_code);
-  * another active baseline_deviation rule for a metric the extension
-    already covers is switched off (is_active = 0), never deleted;
-  * absolute_threshold rules are left exactly as they are.
+  * an extension rule is added (by rule_code) only for a metric that no
+    active team baseline rule covers yet: volt, rotate and pressure get the
+    extension's rules, vibration keeps VIB_BASELINE_30;
+  * an extension rule that overlaps an active team baseline rule (for
+    example VIBRATION_DRIFT left over from an older run) is switched off
+    (is_active = 0), never deleted;
+  * the team's rules, including absolute_threshold rules, are never changed.
 
-The team's machinex.db (Datasette, serve.py) is never touched. Undo with
-UPDATE alert_rule SET is_active = 1 WHERE rule_code = '<code>'.
-Which rule set is official is a pending group decision (backlog T-13).
+Undo with UPDATE alert_rule SET is_active = 1 WHERE rule_code = '<code>'.
 """
 import sys
 from pathlib import Path
@@ -32,10 +32,18 @@ import predictive  # noqa: E402  (Rayan's module: only its DEFAULT_RULES list is
 EXTENSION_CODES = tuple(r[0] for r in predictive.DEFAULT_RULES)
 
 
+def team_baseline_metrics(conn) -> set:
+    """Metrics already covered by an active baseline_deviation rule that is not the extension's."""
+    return {r[1] for r in conn.execute(
+        "SELECT rule_code, metric FROM alert_rule WHERE rule_type = 'baseline_deviation' AND is_active = 1")
+        if r[0] not in EXTENSION_CODES}
+
+
 def ensure_extension_rules(conn) -> int:
-    """Add those of predictive.DEFAULT_RULES whose rule_code is missing; return rows added."""
+    """Add the extension rules that are missing and whose metric no team rule covers; return rows added."""
     have = {r[0] for r in conn.execute("SELECT rule_code FROM alert_rule")}
-    missing = [r for r in predictive.DEFAULT_RULES if r[0] not in have]
+    covered = team_baseline_metrics(conn)
+    missing = [r for r in predictive.DEFAULT_RULES if r[0] not in have and r[2] not in covered]
     if missing:
         with conn:
             conn.executemany("""
@@ -45,15 +53,15 @@ def ensure_extension_rules(conn) -> int:
 
 
 def overlapping_baseline_rules(conn) -> list:
-    """Active baseline_deviation rules that are not the extension's but cover one of its metrics."""
-    metrics = {r[2] for r in predictive.DEFAULT_RULES}
+    """Active extension rules for a metric that an active team baseline rule already covers."""
+    covered = team_baseline_metrics(conn)
     return [r[0] for r in conn.execute(
         "SELECT rule_code, metric FROM alert_rule WHERE rule_type = 'baseline_deviation' AND is_active = 1 "
-        "ORDER BY alert_rule_id") if r[0] not in EXTENSION_CODES and r[1] in metrics]
+        "ORDER BY alert_rule_id") if r[0] in EXTENSION_CODES and r[1] in covered]
 
 
 def align_extension_rules(conn) -> dict:
-    """ensure_extension_rules + switch off overlapping baseline rules. Returns what changed."""
+    """ensure_extension_rules + switch off the extension's own overlapping rules. Returns what changed."""
     added = ensure_extension_rules(conn)
     off = overlapping_baseline_rules(conn)
     if off:

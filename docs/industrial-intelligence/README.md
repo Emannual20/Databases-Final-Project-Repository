@@ -59,6 +59,9 @@ uv run --project MachineX-schema python UI/backend/app.py --port 8002 --db machi
 * `--v6` makes sure Person 5's work-order trigger is present (it already is
   in a database built from this branch) and aligns the extension's alert
   rules with Person 5's T-13 seed rules: see `UI/backend/industrial/rules.py`.
+  Team decision (T-13, 6 Dec): one baseline rule per sensor, and the team's
+  rule wins, so vibration uses `VIB_BASELINE_30` (+30 %) and the extension
+  adds `VOLT_DRIFT`, `ROTATE_DROP` and `PRESSURE_DRIFT`.
 * The extended application starts in **public read-only mode** with no
   administrator. To create work orders locally, create an account in the
   local auth database: `python UI/backend/admin_cli.py --auth-db machinex-app-auth.db set-password <name>` (hidden prompt)
@@ -82,7 +85,7 @@ are skipped when it is absent.
 |---|---|
 | `test_oee_math.py` (30) | The brief's fixture (480 / 30 / 25 / 45 min, 342 parts, 9 rejects, 60 s → A 84.4444 %, P 90.0000 %, Q 97.3684 %, OEE 74.0000 %), edge cases (zero planned/run time, missing cycle time or rejects, rejects > total, negative input, P > 100 % flagged not capped), pooling, interval clipping, MTBF/MTTR/Ao |
 | `test_industrial.py` (24) | On a synthetic DB from `schema.sql` + `seed.sql`: migration leaves original tables byte-identical, triggers reject overlaps and production outside RUN, generator is deterministic per seed and covers every second without overlap, failures anchor FAULT episodes, OEE equals a recomputation from raw intervals, **every GET leaves the database file hash unchanged**, viewing the check-in creates no task, the write guard (415 / 403), plan conflicts, bad input → 400/404, and **no future leakage** (results for an as_of day are identical after deleting all later data) |
-| `test_devdb.py` (6) | On the real 2015 data (read-only): the window-function drift reproduces `predictive.detect` exactly on 21 mornings, task kinds match, the README's 2015-03-31 example (maintenance for machines 17, 33, 39, 51, 93; machine 17 high), integrity, every scenario validates |
+| `test_devdb.py` (6) | On the real 2015 data (read-only): the window-function drift reproduces `predictive.detect` exactly on 21 mornings, task kinds match, the README's 2015-03-31 example (maintenance for machines 17, 39, 51, 93; machine 17 high), integrity, every scenario validates |
 | `test_alignment.py` (25) | Regression tests for the audit findings: approved plant names/state and the Bavaria rejection, an old-named DB renamed by the v5 migration with ids kept, technician directory, coordinates by plant_id, no obsolete name in active code, unattended restart checks and the double-booking trigger, simultaneous failures as one stop with original timestamps, specialty labels, series-at-assembly-plant trigger, viewing never writes, auto-closed tasks cannot be ticked, malicious inputs rejected, machines vs tasks |
 | `tools/e2e/test_e2e.py` (12) | 20 routes × 2 modes render with no console error, failed request or **external request** (offline), viewing never POSTs, shared selection, Simulation mode, 2D factory, 3D canvas, plan creation + conflict, dark theme, explicit "Record tasks", **real WebGL click selects the right machine** (plants 2, 5, 1), approved names on every main page and no obsolete name, browsing + reload leaves the DB file hash unchanged |
 

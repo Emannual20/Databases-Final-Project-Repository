@@ -309,7 +309,8 @@ class WithoutTriggerTest(unittest.TestCase):
 
 class ExtensionRulesTest(unittest.TestCase):
     """A database built from Person 5's branch already has a baseline_deviation
-    rule; the extension's four rules are added by rule_code, nothing else changes."""
+    rule; the extension's rules are added by rule_code only for sensors the team's
+    rules do not cover (T-13: VIB_BASELINE_30 keeps vibration), nothing else changes."""
 
     def test_missing_rules_added_by_code_and_existing_rows_kept(self):
         f = Fixture.get()
@@ -322,11 +323,11 @@ class ExtensionRulesTest(unittest.TestCase):
                 c.execute("""INSERT INTO alert_rule (rule_code, description, rule_type, metric, operator, threshold, severity)
                              VALUES ('VIB_BASELINE_30', 'P5 seed', 'baseline_deviation', 'vibration', '>', 30.0, 'critical')""")
             self.assertEqual(app.predictive.ensure_rules(c), 0)      # Rayan's helper sees a rule and adds none
-            self.assertEqual(app.ensure_extension_rules(c), 4)
+            self.assertEqual(app.ensure_extension_rules(c), 3)
             self.assertEqual(app.ensure_extension_rules(c), 0)
             codes = [r[0] for r in c.execute("SELECT rule_code FROM alert_rule ORDER BY alert_rule_id")]
             c.close()
-            self.assertEqual(codes, ["VIB_BASELINE_30", "VOLT_DRIFT", "ROTATE_DROP", "PRESSURE_DRIFT", "VIBRATION_DRIFT"])
+            self.assertEqual(codes, ["VIB_BASELINE_30", "VOLT_DRIFT", "ROTATE_DROP", "PRESSURE_DRIFT"])
 
 
 if __name__ == "__main__":

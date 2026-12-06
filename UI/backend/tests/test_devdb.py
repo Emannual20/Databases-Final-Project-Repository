@@ -85,7 +85,8 @@ class DevDatabaseTest(unittest.TestCase):
     def test_readme_example_2015_03_31(self):
         frame = risk.risk_frame(self.conn, date(2015, 3, 31), date(2015, 3, 31))["frame"]
         maint = sorted(m for (m, _), r in frame.items() if r["task_kind"] == "maintenance")
-        self.assertEqual(maint, [17, 33, 39, 51, 93])
+        # T-13: vibration uses VIB_BASELINE_30, so machine 33 (+25.8 %) is no task
+        self.assertEqual(maint, [17, 39, 51, 93])
         r17 = frame[(17, "2015-03-31")]
         self.assertEqual(r17["band"], "high")
         self.assertEqual(sorted(r17["breaches"]), ["rotate", "vibration"])
@@ -140,9 +141,9 @@ class DevDatabaseTest(unittest.TestCase):
         tasks_m = sum(r["task_counts"]["maintenance"] for r in frame)
         tasks_i = sum(r["task_counts"]["inspection"] for r in frame)
         found = predictive.detect(self.conn, date(2015, 3, 31))
-        self.assertEqual(tasks_m, sum(1 for f in found if f["matching_errors"]))      # 6, as the check-in
+        self.assertEqual(tasks_m, sum(1 for f in found if f["matching_errors"]))      # 5, as the check-in
         self.assertEqual(tasks_i, sum(1 for f in found if not f["matching_errors"]))  # 8
-        self.assertEqual((tasks_m, tasks_i), (6, 8))
+        self.assertEqual((tasks_m, tasks_i), (5, 8))
 
     def test_reliability_boundary_failure_is_reported_not_lost(self):
         # Failure 398 (machine 54, plant 2) is recorded exactly at the as_of reading.

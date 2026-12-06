@@ -186,7 +186,13 @@ def build_db(path: Path):
         conn.execute(alert_trigger[0])
         conn.commit()
     predictive.ensure_rules(conn)
-    rules.align_extension_rules(conn)         # as migrate_v6 does next to Person 5's T-13 seeds
+    # These tests check the threshold engine with the extension's four per-sensor
+    # rules (vibration +15 %), so the seed's baseline rule is switched off here.
+    # The team's own rule set (T-13: vibration stays with VIB_BASELINE_30) is
+    # tested in test_predictive.py and test_work_orders.py.
+    with conn:
+        conn.execute("UPDATE alert_rule SET is_active = 0 WHERE rule_type = 'baseline_deviation'")
+    rules.ensure_extension_rules(conn)
     conn.close()
     migrate.migrate(path, scenarios=False, log=lambda *a, **k: None)     # derived sensor_day for the per-morning history
 
@@ -397,7 +403,7 @@ class DevDbThresholdTest(unittest.TestCase):
         self.assertAlmostEqual(v["baseline_7d"], 39.313787, places=5)
         self.assertAlmostEqual(v["recent_24h"], 51.859121, places=5)
         self.assertAlmostEqual(v["deviation_pct"], 31.91, places=2)
-        self.assertAlmostEqual(v["upper_threshold"], 45.210855, places=5)
+        self.assertAlmostEqual(v["upper_threshold"], 51.107923, places=5)   # x 1.30 (T-13: VIB_BASELINE_30)
         self.assertLess(r["recent_24h"], r["lower_threshold"])
         self.assertGreater(v["recent_24h"], v["upper_threshold"])
         self.assertEqual((r["outcome"], v["outcome"]), ("maintenance", "maintenance"))

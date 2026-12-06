@@ -17,6 +17,7 @@ SCHEMA_DIR = BACKEND.parent.parent / "MachineX-schema"
 sys.path.insert(0, str(BACKEND))
 
 import predictive  # noqa: E402
+from industrial import rules as extension_rules  # noqa: E402
 
 DAY = date(2015, 3, 31)        # report morning: 2015-03-31 06:00
 NEXT = date(2015, 4, 1)
@@ -30,6 +31,14 @@ def build_db(path):
     conn.executescript((SCHEMA_DIR / "seed.sql").read_text(encoding="utf-8"))
     conn.executemany("INSERT INTO machine VALUES (?, 'model1', 5, 2, ?)",
                      [(1, "Machining Centre 1"), (2, "Machining Centre 2")])
+
+    # Load history the way ingest.py does: the live alert trigger (Person 5,
+    # T-15) is switched off during the bulk load and restored afterwards, so
+    # the readings below do not open alerts before the predictive report runs.
+    trigger_sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' "
+                               "AND name = 'trg_telemetry_check_alert_rules'").fetchone()
+    if trigger_sql:
+        conn.execute("DROP TRIGGER trg_telemetry_check_alert_rules")
 
     # Hourly readings 2015-03-20 06:00 .. 2015-04-02 06:00. In the 24 h before
     # the report morning, machine 1 vibrates +37.5 % and machine 2 rotates
@@ -46,8 +55,13 @@ def build_db(path):
                      "VALUES (?, ?, ?, ?, ?, ?)", rows)
     # Machine 1 also logs error5 (the vibration / comp4 error): a maintenance task.
     conn.execute("INSERT INTO error_event (machine_id, ts, error_code) VALUES (1, '2015-03-30 20:00:00', 'error5')")
+    if trigger_sql:
+        conn.execute(trigger_sql[0])
     conn.commit()
+    # Same start-up steps as app.py: the team's seed already has a baseline rule
+    # (Person 5, T-13), so the four per-sensor drift rules are added by rule_code.
     predictive.ensure_rules(conn)
+    extension_rules.ensure_extension_rules(conn)
     return conn
 
 
@@ -65,9 +79,12 @@ class PredictiveTest(unittest.TestCase):
         return t
 
     def test_rules_are_seeded_once(self):
+        """T-13: exactly one active baseline rule per sensor, and a second start adds nothing"""
         self.assertEqual(predictive.ensure_rules(self.conn), 0)
-        n = self.conn.execute("SELECT COUNT(*) FROM alert_rule").fetchone()[0]
-        self.assertEqual(n, len(predictive.DEFAULT_RULES))
+        self.assertEqual(extension_rules.ensure_extension_rules(self.conn), 0)
+        metrics = [r[0] for r in self.conn.execute(
+            "SELECT metric FROM alert_rule WHERE rule_type = 'baseline_deviation' AND is_active = 1")]
+        self.assertEqual(sorted(metrics), ["pressure", "rotate", "vibration", "volt"])
 
     def test_drift_with_error_is_maintenance_drift_alone_is_inspection(self):
         self.assertEqual(predictive.generate(self.conn, DAY)["created"], 2)
