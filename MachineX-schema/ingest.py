@@ -301,6 +301,13 @@ def main(argv=None) -> int:
     parser.add_argument("--raw", type=Path, default=ROOT / "data" / "raw", help="folder with the CSVs")
     parser.add_argument("--rebuild", action="store_true", help="delete the database first")
     parser.add_argument("--no-download", action="store_true", help="never download missing files")
+    parser.add_argument(
+        "--with-alert-triggers",
+        action="store_true",
+        help="keep AFTER INSERT ON telemetry alert trigger enabled during bulk load "
+             "(default: disabled during historical bulk load, re-enabled afterward; "
+             "switch for Person 6 trigger-cost benchmark)",
+    )
     args = parser.parse_args(argv)
 
     ensure_raw_files(args.raw, allow_download=not args.no_download)
@@ -311,6 +318,19 @@ def main(argv=None) -> int:
     conn = connect(args.db)
     try:
         ensure_schema(conn)
+
+        # Bulk-load decision (Persons 2, 5 & 6): historical CSV ingestion disables
+        # the row-level alert trigger by default so 876k rows load at full speed
+        # without flooding alerts for 2015 history, then re-enables the trigger
+        # afterward for live readings. Passing --with-alert-triggers keeps it ON
+        # during the load so Person 6 can measure per-row trigger overhead.
+        trigger_def_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' "
+            "AND name = 'trg_telemetry_check_alert_rules'"
+        ).fetchone()
+        trigger_sql = trigger_def_row[0] if trigger_def_row else None
+        if trigger_sql and not args.with_alert_triggers:
+            conn.execute("DROP TRIGGER IF EXISTS trg_telemetry_check_alert_rules")
 
         report = []
         stats, known = load_machines(conn, args.raw / "PdM_machines.csv")
@@ -358,6 +378,8 @@ def main(argv=None) -> int:
                 "SELECT p.city, COUNT(m.machine_id) FROM plant p LEFT JOIN machine m "
                 "ON m.plant_id = p.plant_id GROUP BY p.plant_id ORDER BY p.plant_id"):
             print(f"  {city:<10} {n:>3}")
+        if trigger_sql and not args.with_alert_triggers:
+            conn.execute(trigger_sql)
     finally:
         conn.close()
     return 0

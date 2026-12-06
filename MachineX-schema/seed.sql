@@ -29,3 +29,11 @@ INSERT INTO technician_assignment (technician_id, plant_id, is_home_plant) VALUE
     (5, 4, 1), (5, 1, 0),                       -- Elif: Cologne, also Düsseldorf
     (6, 5, 1),                                  -- Thomas: Frankfurt
     (7, 1, 1), (7, 2, 0), (7, 3, 0), (7, 4, 0); -- Petra: NRW specialist, all four NRW plants
+
+-- Default active alert rules (T-13 / T-15, Person 5)
+-- Stored as data so planners can adjust thresholds or toggle is_active without changing code.
+INSERT INTO alert_rule (alert_rule_id, rule_code, description, rule_type, metric, operator, threshold, severity, is_active) VALUES
+    (1, 'VIB_HIGH_ABS',      'Vibration exceeded critical ceiling',         'absolute_threshold', 'vibration', '>',  55.0, 'critical', 1),
+    (2, 'VOLT_HIGH_ABS',     'Supply voltage exceeded safe upper limit',    'absolute_threshold', 'volt',      '>', 220.0, 'warning',  1),
+    (3, 'PRESSURE_LOW_ABS',  'Hydraulic/line pressure dropped below floor', 'absolute_threshold', 'pressure',  '<',  65.0, 'warning',  1),
+    (4, 'VIB_BASELINE_30',   'Vibration +30% above 7-day machine baseline', 'baseline_deviation', 'vibration', '>',  30.0, 'critical', 1);

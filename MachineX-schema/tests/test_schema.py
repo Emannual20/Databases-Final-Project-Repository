@@ -584,5 +584,219 @@ class ForeignKeyGotchaDemo(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM telemetry").fetchone()[0], 1)
 
 
+class TelemetryAlertTriggerTests(unittest.TestCase):
+    """T-15: AFTER INSERT ON telemetry trigger opens one alert on breach and avoids duplicates."""
+
+    def setUp(self):
+        self.conn = fresh_db()
+        add_machine(self.conn, machine_id=1)
+        self.rule_id = add_rule(
+            self.conn,
+            code="VIB_HIGH",
+            rule_type="absolute_threshold",
+            metric="vibration",
+            operator=">",
+            threshold=50.0,
+            severity="critical",
+            is_active=1,
+        )
+
+    def test_non_breaching_reading_creates_no_alert(self):
+        """a telemetry reading within threshold opens no alert"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=42.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 0)
+
+    def test_breaching_reading_creates_exactly_one_open_alert(self):
+        """one breaching reading creates exactly one open alert referencing that reading"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=58.5)
+        rows = self.conn.execute(
+            "SELECT machine_id, alert_rule_id, telemetry_id, triggered_ts, observed_value, status "
+            "FROM alert"
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        tid = self.conn.execute("SELECT telemetry_id FROM telemetry").fetchone()[0]
+        self.assertEqual(rows[0], (1, self.rule_id, tid, "2015-01-01 06:00:00", 58.5, "open"))
+
+    def test_second_breaching_reading_does_not_create_duplicate_active_alert(self):
+        """partial unique index + INSERT OR IGNORE prevents a second active alert for same rule"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=58.5)
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 07:00:00", vibration=64.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 1)
+
+    def test_inactive_rule_does_not_fire_trigger(self):
+        """an alert_rule with is_active = 0 is ignored by the trigger"""
+        self.conn.execute("UPDATE alert_rule SET is_active = 0 WHERE alert_rule_id = ?", (self.rule_id,))
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=99.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 0)
+
+    def test_new_alert_created_after_previous_alert_resolved(self):
+        """resolving the first open alert allows a subsequent breaching reading to open a new alert"""
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=58.5)
+        aid = self.conn.execute("SELECT alert_id FROM alert").fetchone()[0]
+        self.conn.execute(
+            "UPDATE alert SET status = 'resolved', closed_ts = '2015-01-01 06:30:00' WHERE alert_id = ?",
+            (aid,),
+        )
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 07:00:00", vibration=62.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 2)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM alert WHERE status = 'open'").fetchone()[0], 1
+        )
+
+    def test_baseline_deviation_rule_triggers_when_spike_exceeds_percent(self):
+        """baseline_deviation rule compares NEW reading against preceding 7-day average"""
+        self.conn.execute("UPDATE alert_rule SET is_active = 0")
+        b_rule = add_rule(
+            self.conn,
+            code="VIB_BASE_30",
+            rule_type="baseline_deviation",
+            metric="vibration",
+            operator=">",
+            threshold=30.0,
+            severity="critical",
+            is_active=1,
+        )
+        add_reading(self.conn, machine_id=1, ts="2015-01-01 06:00:00", vibration=40.0)
+        add_reading(self.conn, machine_id=1, ts="2015-01-02 06:00:00", vibration=40.0)
+        # +20% (48.0) -> below +30% threshold, no alert
+        add_reading(self.conn, machine_id=1, ts="2015-01-03 06:00:00", vibration=48.0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 0)
+        # +40% (56.0) -> exceeds +30% threshold, opens 1 alert
+        add_reading(self.conn, machine_id=1, ts="2015-01-03 07:00:00", vibration=56.0)
+        row = self.conn.execute("SELECT alert_rule_id, status FROM alert").fetchone()
+        self.assertEqual(row, (b_rule, "open"))
+
+
+class WorkOrderStatusTransitionTriggerTests(unittest.TestCase):
+    """T-14: BEFORE UPDATE OF status ON work_order enforces legal status transitions."""
+
+    def setUp(self):
+        self.conn = fresh_db()
+        add_machine(self.conn, machine_id=1)
+        self.tech = add_technician(self.conn, name="Tom Brown")
+        self.wo_id = add_work_order(
+            self.conn,
+            machine_id=1,
+            request_source="operator_report",
+            title="Inspect spindle vibration",
+            requested_ts="2015-01-05 11:00:00",
+        )
+
+    def test_full_legal_lifecycle_including_waiting_parts_loop(self):
+        """legal path requested -> planned -> in_progress <-> waiting_parts -> done -> closed succeeds"""
+        # requested -> planned
+        self.conn.execute(
+            "UPDATE work_order SET status = 'planned', technician_id = ?, planned_ts = '2015-01-05 12:00:00' "
+            "WHERE work_order_id = ?",
+            (self.tech, self.wo_id),
+        )
+        # planned -> in_progress
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress', started_ts = '2015-01-05 13:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # in_progress -> waiting_parts
+        self.conn.execute(
+            "UPDATE work_order SET status = 'waiting_parts' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # waiting_parts -> in_progress
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # in_progress -> done
+        self.conn.execute(
+            "UPDATE work_order SET status = 'done', completed_ts = '2015-01-05 15:00:00', "
+            "technician_note = 'Replaced worn bearing.' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        # done -> closed
+        self.conn.execute(
+            "UPDATE work_order SET status = 'closed', closed_ts = '2015-01-05 16:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        status = self.conn.execute(
+            "SELECT status FROM work_order WHERE work_order_id = ?", (self.wo_id,)
+        ).fetchone()[0]
+        self.assertEqual(status, "closed")
+
+    def test_requested_to_closed_rejected_with_exact_error(self):
+        """illegal jump requested -> closed is rejected with exact RAISE(ABORT) message"""
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'closed', technician_id = ?, "
+                "completed_ts = '2015-01-05 15:00:00', closed_ts = '2015-01-05 16:00:00', "
+                "technician_note = 'Skipped steps.' WHERE work_order_id = ?",
+                (self.tech, self.wo_id),
+            )
+        self.assertIn("illegal status change: requested -> closed", str(ctx.exception))
+
+    def test_requested_to_in_progress_rejected(self):
+        """illegal jump requested -> in_progress (skipping planned) is rejected"""
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'in_progress', technician_id = ?, "
+                "started_ts = '2015-01-05 13:00:00' WHERE work_order_id = ?",
+                (self.tech, self.wo_id),
+            )
+        self.assertIn("illegal status change: requested -> in_progress", str(ctx.exception))
+
+    def test_closed_back_to_in_progress_rejected(self):
+        """illegal backward transition closed -> in_progress is rejected"""
+        self.conn.execute(
+            "UPDATE work_order SET status = 'planned', technician_id = ?, planned_ts = '2015-01-05 12:00:00' "
+            "WHERE work_order_id = ?",
+            (self.tech, self.wo_id),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress', started_ts = '2015-01-05 13:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'done', completed_ts = '2015-01-05 15:00:00', "
+            "technician_note = 'Done.' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'closed', closed_ts = '2015-01-05 16:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'in_progress' WHERE work_order_id = ?",
+                (self.wo_id,),
+            )
+        self.assertIn("illegal status change: closed -> in_progress", str(ctx.exception))
+
+    def test_waiting_parts_to_done_rejected(self):
+        """illegal jump waiting_parts -> done (must return to in_progress first) is rejected"""
+        self.conn.execute(
+            "UPDATE work_order SET status = 'planned', technician_id = ?, planned_ts = '2015-01-05 12:00:00' "
+            "WHERE work_order_id = ?",
+            (self.tech, self.wo_id),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'in_progress', started_ts = '2015-01-05 13:00:00' "
+            "WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        self.conn.execute(
+            "UPDATE work_order SET status = 'waiting_parts' WHERE work_order_id = ?",
+            (self.wo_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError) as ctx:
+            self.conn.execute(
+                "UPDATE work_order SET status = 'done', completed_ts = '2015-01-05 15:00:00', "
+                "technician_note = 'Done.' WHERE work_order_id = ?",
+                (self.wo_id,),
+            )
+        self.assertIn("illegal status change: waiting_parts -> done", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

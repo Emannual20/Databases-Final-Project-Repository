@@ -1,0 +1,27 @@
+# Person 7 acceptance matrix
+
+Each row is checked against the repository on branch `feature/p7-interface-work-orders`. Statuses: COMPLETE AND VERIFIED, PARTIALLY COMPLETE, BLOCKED BY DEPENDENCY, NOT APPLICABLE (with explanation), FAILED. Evidence files are in [`evidence/`](evidence). Test names refer to `tests/test_interface.py` unless another file is given.
+
+| Requirement (source) | Implementation | Test | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| Fresh clone starts with `uv run python serve.py --open` (README, T-02/T-09) | `serve.py` `main()`; README three commands | Fresh clone of `main` and of this branch, see [TEST-REPORT.md](TEST-REPORT.md) §2 | `Datasette-database-page-all-forms.jpg` | COMPLETE AND VERIFIED |
+| Every query of `queries.sql` is a browser form (T-09) | `load_queries()` → `build_metadata()` → Datasette canned queries | `test_pipeline.test_every_query_runs`; query matrix in TEST-REPORT §3 | `Datasette-database-page-all-forms.jpg` | COMPLETE AND VERIFIED |
+| Q1 with `as_of` 2015-03-31 06:00:00 and empty plant (T-08, T-09, requirement 7) | Q1 unchanged; empty plant = all plants | `RealDataDemoTests.test_q1_demo_morning`; independent recomputation | `Q1-valid-all-plants.jpg` | COMPLETE AND VERIFIED |
+| Q2 machine history | Q2 unchanged, with input checks | `test_q2_unknown_machine`; matrix row Q2 | `Q2-valid-machine.jpg` | COMPLETE AND VERIFIED |
+| Create a work order with bound parameters (T-18) | `work_orders.sql` `wo_create`; `interface/work_orders.create()` | `test_create_saves_a_requested_work_order`, `test_signed_in_user_creates_moves_and_sees_the_database_refusal` | `WO-02`, `WO-03`, `WO-05` | COMPLETE AND VERIFIED |
+| Move a work order through its statuses (requirement 7) | `change_status()`; allowed moves asked from the trigger | `test_full_legal_path_and_close` | `WO-06` to `WO-10` | COMPLETE AND VERIFIED |
+| Close a work order (T-18, requirement 7) | `wo_set_closed` | `test_full_legal_path_and_close`, `test_closed_is_final` | `WO-11` | COMPLETE AND VERIFIED |
+| Illegal move shows a clear message (requirement 7) | Person 5's trigger; its message shown unchanged, with an explanation | `test_illegal_transition_shows_the_trigger_message_and_changes_nothing` | `WO-04` (`illegal status change: requested -> closed`) | COMPLETE AND VERIFIED on this branch. **Depends on** `P5-Integrity-and-Automation` being merged first |
+| CHECK refusal is understandable | `explain()` plus the database message | `test_check_constraint_refuses_done_without_note`, `test_check_constraint_refuses_a_time_before_the_request` | `WO-09` | COMPLETE AND VERIFIED |
+| Foreign-key refusal | same | `test_foreign_key_refuses_an_alert_that_does_not_exist` | n/a (test) | COMPLETE AND VERIFIED |
+| Only technicians covering the machine's plant (Q7) | WO3 = Q7 plus id in the form; `_check_coverage()` on the server | `TechnicianCoverageTests` (5 tests) | `WO-02`, `WO-12`, `WO-13` | COMPLETE AND VERIFIED |
+| Bound parameters only (must-have 4, Person 6) | all statements in `work_orders.sql` with `:name`; dict parameters | `BoundParameterTests` (4 tests) | n/a (tests) | COMPLETE AND VERIFIED. Person 6's injection demo (T-17) is their own item and is not on any branch yet |
+| Bad date gives a clear message (T-27) | `parse_timestamp()`; table hidden | `test_malformed_date_is_explained`, `test_impossible_calendar_date_is_not_rolled_forward`, `test_dates_outside_the_data_are_refused_with_the_real_range`, `test_q1_bad_inputs_show_a_message_and_no_table` | `Q1-malformed-date`, `Q1-impossible-date`, `Q1-outside-period-*`, `Q2-*-date`, `Q2-outside-period-*` | COMPLETE AND VERIFIED |
+| Unknown machine gives a clear message (T-27) | `check_machine()` | `test_unknown_machine_is_named`, `test_q2_unknown_machine` | `Q2-unknown-machine`, `Q7-unknown-machine` | COMPLETE AND VERIFIED (Q1 has no machine parameter: not applicable to Q1) |
+| Unknown plant gives a clear message (T-27) | `check_plant()` | `test_unknown_plant_is_named_and_not_replaced` | `Q1-unknown-plant` | COMPLETE AND VERIFIED (Q2 has no plant parameter: not applicable to Q2) |
+| Graceful empty result (T-27) | `EMPTY_MESSAGES` in `templates/query.html` | `test_valid_query_with_no_rows_says_so`, `test_every_query_has_an_empty_result_message` | `Q5-valid-empty-result`, `Q8-valid-empty-result` | COMPLETE AND VERIFIED (Q1 and Q2 never return zero rows for a valid date on the real data; see ERROR-HANDLING §6) |
+| Missing required field | server check, nothing saved | `test_missing_title_saves_nothing` | `WO-14` | COMPLETE AND VERIFIED |
+| Anonymous visitors cannot write | `can_write()` → 403; asgi-csrf | `test_anonymous_post_is_refused_even_with_a_valid_csrf_token`, `test_post_without_csrf_token_is_refused`, `test_anonymous_status_change_is_refused` | `WO-01`; curl log | COMPLETE AND VERIFIED |
+| Failed transactions leave no partial row | `_run()` BEGIN IMMEDIATE / ROLLBACK | the "saves nothing" tests | n/a | COMPLETE AND VERIFIED |
+| Separate GitHub branch, not main | `feature/p7-interface-work-orders` | GitHub verification (final report) | final report | see final report |
+| Plant floor with green, yellow and red machines (P8 idea in `story.md`, "for Person 7 to confirm") | Not part of this branch. It exists in the extended MachineX application and on Rayan's branch `feature/ui-predictive-maintenance` | n/a | n/a | NOT APPLICABLE here: a stretch idea, answered in the message to Rayan |

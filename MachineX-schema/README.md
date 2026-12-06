@@ -20,13 +20,15 @@ Step 2 downloads about 80 MB the first time and the load takes about a minute. R
 
 In the browser, open **Q1** and enter `as_of` = `2015-03-31 06:00:00`, leaving `plant` empty. Machining Centre 3 in Gütersloh comes first. It fails the next morning.
 
+Work orders are under **Menu → Work orders**. `--open` signs this browser in, so it can create and change them; any other browser can only read. For a rehearsal, serve a copy: `uv run python serve.py --db demo/machinex.db --open` (see the [interface guide](docs/interface/INTERFACE-GUIDE.md)).
+
 ## Run the tests
 
 ```
 uv run python -m unittest discover -s tests -v
 ```
 
-90 tests: the schema rules (`tests/test_schema.py`) and the pipeline and queries (`tests/test_pipeline.py`). They use small fixtures and need no download.
+145 tests: the schema rules and triggers (`tests/test_schema.py`), the pipeline and queries (`tests/test_pipeline.py`) and the interface (`tests/test_interface.py`). They use small fixtures and need no download.
 
 To see bad data being quarantined:
 
@@ -44,6 +46,7 @@ uv run python ingest.py --raw tests/fixtures/dirty --db demo.db --rebuild
 | [`ingest.py`](ingest.py) | Validates and loads the CSVs; bad rows go to `quarantine` | Persons 2, 3 |
 | [`queries.sql`](queries.sql) | The named queries Q1–Q10 | Person 4 |
 | [`serve.py`](serve.py) | Datasette with every query as a form | Person 7 |
+| [`work_orders.sql`](work_orders.sql), [`plugins/`](plugins), [`interface/`](interface), [`templates/`](templates) | Work-order pages and clear messages for bad input ([guide](docs/interface/INTERFACE-GUIDE.md)) | Person 7 |
 | [`tests/`](tests) | Schema and pipeline tests, plus clean and dirty fixtures | Persons 1, 3 |
 | [`docs/`](docs) | Story, case brief, charter, schema, data contract, plan, team, AI log, benchmarks | everyone |
 | `data/raw/`, `*.db` | Downloaded data and built databases. **Not in Git**; the scripts rebuild them | |
