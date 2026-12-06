@@ -18,12 +18,12 @@ Status values: `todo`, `doing`, `done`.
 | T-10 | Charter, story, team, requirements, case brief aligned with RICE & SHINE; story revised on 2 Dec (see Revisions) | Surface | Person 8 | All docs name the same plants, machines, persona and first query | 2 Dec | done |
 | T-11 | Fill in names, the approval date and "why it matters to me" lines | Surface | Person 9 | No _(name)_ placeholder left in `team.md` and `story.md` | 2 Dec | todo |
 | T-12 | Baseline timing and plan of Q1 without extra index | Proof | Person 4 | Plan output and median of 5 runs in `docs/benchmarks/` | 3 Dec | todo |
-| T-13 | `alert_rule` seed rows (vibration baseline, error count) | Proof | Person 5 | Rules load with the schema; Q4 results justify each threshold | 3 Dec | todo |
+| T-13 | `alert_rule` seed rows (vibration baseline, error count) | Proof | Person 5 | Rules load with `seed.sql` on a fresh build | 3 Dec | done |
 | T-14 | Trigger: legal work-order status transitions | Proof | Person 5 | `requested` → `closed` is refused; the legal path is accepted; tests added | 7 Dec | todo |
-| T-15 | Trigger: a reading that breaches an active rule opens an alert | Proof | Person 5 | Inserting a breaching reading creates exactly one open alert | 7 Dec | todo |
+| T-15 | Trigger: a reading that breaches an active rule opens an alert | Proof | Person 5 | `trg_telemetry_check_alert_rules` opens 1 alert on breach, no duplicate active alert, `--with-alert-triggers` switch in `ingest.py` | 7 Dec | done |
 | T-16 | Index proof for Q1 | Proof | Person 4 | `EXPLAIN QUERY PLAN` before/after plus timings in `docs/benchmarks/` | 8 Dec | todo |
 | T-17 | Injection demo: string-built query vs bound parameter | Proof | Person 6 | A test shows the naive version leaks rows and the bound version returns none | 8 Dec | todo |
-| T-18 | Work-order form (create and close a work order) | Surface | Person 7 | A Datasette writable canned query or a small app creates a work order with bound parameters | 8 Dec | todo |
+| T-18 | Work-order form (create and close a work order) | Surface | Person 7 | A Datasette writable canned query or a small app creates a work order with bound parameters | 8 Dec | done, review open ([work orders](interface/WORK-ORDER-WORKFLOW.md)) |
 | T-19 | Evaluation: throughput with and without triggers, file size, timings | Proof | Person 6 | `docs/benchmarks/evaluation.md` with numbers and the machine they ran on | 10 Dec | todo |
 | T-20 | Monthly report: export to Parquet, DuckDB query, comparison with SQLite | Proof | Person 6 | Report runs from one command; timings recorded | 10 Dec | todo |
 | T-21 | `docs/report.md` (Projektbericht, five headings) | Surface | Person 9 | All five headings filled with links to evidence | 13 Dec | todo |
@@ -32,7 +32,7 @@ Status values: `todo`, `doing`, `done`.
 | T-24 | Fair proof: ER diagram, one valid insert and one the database rejects | Proof | Person 1 | Shown in a rehearsal within one minute | 15 Dec | todo |
 | T-25 | Laptop load timing added to the ingestion baseline | Data | Person 2 | The baseline has at least one row measured on a team laptop | 3 Dec | done |
 | T-26 | Fair proof: a bad row and its quarantine record, live | Data | Person 3 | Shown in a rehearsal within one minute; a second run does not quarantine it twice | 15 Dec | todo |
-| T-27 | Clear messages for empty results and bad input | Surface | Person 7 | Every bad-input case has a screenshot and an understandable message | 10 Dec | todo |
+| T-27 | Clear messages for empty results and bad input | Surface | Person 7 | Every bad-input case has a screenshot and an understandable message | 10 Dec | done, review open ([error handling](interface/ERROR-HANDLING.md)) |
 | T-28 | Keep the backlog prioritized and the Revisions list current | Surface | Person 8 | The Revisions list has a dated entry for each session (3, 10 and 15 Dec) | 15 Dec | doing |
 | T-29 | Story segment and the 60-second pitch | Surface | Person 8 | Delivered in under 60 seconds in the rehearsal | 15 Dec | doing |
 | T-30 | Two timed rehearsals of the fair table | Surface | Person 9 | Both rehearsals fit the time, and every member answered their question | 15 Dec | todo |

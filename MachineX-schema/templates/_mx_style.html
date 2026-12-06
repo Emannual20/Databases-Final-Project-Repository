@@ -1,0 +1,24 @@
+<style>
+/* MachineX additions on top of Datasette's app.css (Person 7). */
+.mx-help { display: block; color: #555; font-size: 0.85em; margin-top: 2px; max-width: 46em; }
+.mx-field label { display: inline-block; min-width: 9em; font-weight: bold; }
+.mx-field input[type=text], .mx-field select, .mx-field textarea { min-width: 18em; }
+.mx-field-error input, .mx-field-error select, .mx-field-error textarea { outline: 2px solid #c00; }
+.mx-note { font-size: 0.9em; color: #333; }
+.mx-empty { border-left: 4px solid #2b6cb0; }
+.mx-sql { margin-top: 1.5em; }
+.mx-sql pre { white-space: pre-wrap; }
+.mx-status { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid #999; font-family: monospace; }
+.mx-status-done, .mx-status-closed { background: #e6f4ea; border-color: #2e7d32; }
+.mx-status-requested { background: #fff8e1; border-color: #b7791f; }
+.mx-status-planned, .mx-status-in_progress { background: #e3f2fd; border-color: #1565c0; }
+.mx-status-waiting_parts { background: #fdecea; border-color: #c62828; }
+.mx-grid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+.mx-grid dt { font-weight: bold; }
+.mx-grid dd { margin: 0; }
+.mx-path { font-family: monospace; }
+.mx-db-message { font-family: monospace; background: #fff; border: 1px solid #c00; padding: 4px 8px; display: inline-block; }
+.mx-readonly { background: #f3f3f3; border-left: 4px solid #777; padding: 6px 10px; }
+fieldset.mx-box { border: 1px solid #ccc; padding: 8px 14px; margin: 1em 0; }
+button:disabled, input[type=submit]:disabled { cursor: not-allowed; opacity: 0.6; }
+</style>

@@ -11,7 +11,9 @@ What it does, in order:
   3. Loads machines, telemetry, errors, failures and maintenance.
      Every row is checked against docs/data-contract.md first. A row that
      fails goes to the quarantine table with the reason; loading carries on.
-  4. Prints counts and throughput (evidence for docs/benchmarks/).
+  4. Creates the query indexes from indexes.sql (Person 4) after the load,
+     so they do not slow down the bulk insert.
+  5. Prints counts and throughput (evidence for docs/benchmarks/).
 
 Run from the project root:
     uv run python ingest.py                       # build or top up machinex.db
@@ -33,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SCHEMA_FILE = ROOT / "schema.sql"
 SEED_FILE = ROOT / "seed.sql"
+INDEX_FILE = ROOT / "indexes.sql"   # Person 4's query indexes (T-16), kept out of schema.sql
 SCHEMA_VERSION = 3
 BATCH_SIZE = 10_000
 TS_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -120,6 +123,21 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SEED_FILE.read_text(encoding="utf-8"))
     conn.execute("PRAGMA foreign_keys = ON")  # executescript may reset connection state
     print(f"Created schema v{SCHEMA_VERSION} and seed data")
+
+
+def ensure_indexes(conn: sqlite3.Connection) -> None:
+    """Create the query indexes from indexes.sql (Person 4, T-16) after the load.
+
+    Building an index once over the loaded rows is faster than updating it on
+    every insert. Every statement uses IF NOT EXISTS, so a second run changes
+    nothing, and an existing machinex.db gets the indexes without a rebuild.
+    """
+    if not INDEX_FILE.exists():
+        return
+    start = time.perf_counter()
+    conn.executescript(INDEX_FILE.read_text(encoding="utf-8"))
+    conn.execute("PRAGMA foreign_keys = ON")  # executescript may reset connection state
+    print(f"Indexes from {INDEX_FILE.name} ready in {time.perf_counter() - start:.2f} s")
 
 
 def quarantine(conn, source_file: str, line_no: int, row: list, reason: str) -> None:
@@ -301,6 +319,13 @@ def main(argv=None) -> int:
     parser.add_argument("--raw", type=Path, default=ROOT / "data" / "raw", help="folder with the CSVs")
     parser.add_argument("--rebuild", action="store_true", help="delete the database first")
     parser.add_argument("--no-download", action="store_true", help="never download missing files")
+    parser.add_argument(
+        "--with-alert-triggers",
+        action="store_true",
+        help="keep AFTER INSERT ON telemetry alert trigger enabled during bulk load "
+             "(default: disabled during historical bulk load, re-enabled afterward; "
+             "switch for Person 6 trigger-cost benchmark)",
+    )
     args = parser.parse_args(argv)
 
     ensure_raw_files(args.raw, allow_download=not args.no_download)
@@ -311,6 +336,19 @@ def main(argv=None) -> int:
     conn = connect(args.db)
     try:
         ensure_schema(conn)
+
+        # Bulk-load decision (Persons 2, 5 & 6): historical CSV ingestion disables
+        # the row-level alert trigger by default so 876k rows load at full speed
+        # without flooding alerts for 2015 history, then re-enables the trigger
+        # afterward for live readings. Passing --with-alert-triggers keeps it ON
+        # during the load so Person 6 can measure per-row trigger overhead.
+        trigger_def_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' "
+            "AND name = 'trg_telemetry_check_alert_rules'"
+        ).fetchone()
+        trigger_sql = trigger_def_row[0] if trigger_def_row else None
+        if trigger_sql and not args.with_alert_triggers:
+            conn.execute("DROP TRIGGER IF EXISTS trg_telemetry_check_alert_rules")
 
         report = []
         stats, known = load_machines(conn, args.raw / "PdM_machines.csv")
@@ -343,6 +381,7 @@ def main(argv=None) -> int:
         ]
         for name, table, fields, parse, sql in jobs:
             report.append((name, load_file(conn, args.raw / name, table, sql, parse, fields)))
+        ensure_indexes(conn)
 
         print(f"\n{'file':<20}{'rows read':>11}{'inserted':>11}{'skipped':>10}{'quarantined':>13}{'seconds':>10}{'rows/s':>11}")
         for name, s in report:
@@ -358,6 +397,8 @@ def main(argv=None) -> int:
                 "SELECT p.city, COUNT(m.machine_id) FROM plant p LEFT JOIN machine m "
                 "ON m.plant_id = p.plant_id GROUP BY p.plant_id ORDER BY p.plant_id"):
             print(f"  {city:<10} {n:>3}")
+        if trigger_sql and not args.with_alert_triggers:
+            conn.execute(trigger_sql)
     finally:
         conn.close()
     return 0

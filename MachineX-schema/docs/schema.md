@@ -67,7 +67,7 @@ even though they could be derived: the composite foreign keys need them to prove
 ## 2. Build and verify
 
 ```
-uv run python tests/test_schema.py          # 70 schema tests, in memory
+uv run python tests/test_schema.py          # 82 schema tests, in memory
 uv run python ingest.py --rebuild           # builds machinex.db from schema.sql + seed.sql + the CSVs
 ```
 
@@ -209,7 +209,7 @@ Unique: `(machine_id, ts)` and `(telemetry_id, machine_id)` (the second exists o
 | error_event_id | INTEGER | PK | |
 | machine_id | INTEGER | NOT NULL, FK | |
 | ts | TEXT | NOT NULL, valid date | |
-| error_code | TEXT | NOT NULL, not blank | Source `error1`..`error5` |
+| error_code | TEXT | NOT NULL, `error1`..`error5` only (CHECK) | Source `error1`..`error5` |
 
 Unique: `(machine_id, ts, error_code)`, because different errors can occur at the same moment.
 
@@ -315,7 +315,7 @@ Unique: `(source_file, line_no)`, so re-loading a bad file does not quarantine i
 | `ON DELETE RESTRICT` everywhere | History cannot be orphaned or silently deleted | Deleting needs deliberate order |
 | Composite foreign keys with `machine_id` | Same-machine consistency enforced by the database | Extra unique index on `telemetry`, `alert`, `work_order` |
 | Partial unique index on active alerts | One active alert per rule, no duplicates on re-import | Rule granularity may be refined with Person 5 |
-| No extra indexes beyond those created by `UNIQUE` | Person 4 must justify indexes with before/after query plans | Possible additions after benchmarking |
+| No extra indexes in `schema.sql` beyond those created by `UNIQUE` | The table design stays fixed; Person 4's query indexes live in `indexes.sql` and `ingest.py` creates them after the load | Person 4 justifies them with before/after query plans (T-16) |
 | Strict `>= 0` on sensors | Matches the data contract (negative = invalid) | Would reject legitimately negative sensors if that ever applied |
 
 ## 8. Scale and growth

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{# templates/mx_work_orders.html | Owner: Person 7 (T-18). Work-order list. #}
+{% block title %}Work orders | MachineX{% endblock %}
+{% block extra_head %}{% include "_mx_style.html" %}{% endblock %}
+{% block body_class %}mx-work-orders{% endblock %}
+{% block crumbs %}<p class="crumbs"><a href="{{ urls.instance() }}">home</a> / <a href="{{ urls.database('machinex') }}">machinex</a></p>{% endblock %}
+
+{% block content %}
+<h1>Work orders</h1>
+{% include "_mx_signin.html" %}
+{% if error %}<p class="message-error">{{ error }}</p>{% endif %}
+{% if not trigger %}
+<p class="message-warning">The status-transition trigger <code>trg_work_order_status_transitions</code> (Person 5, T-14) is not in this database, so illegal status changes would not be refused. Rebuild with <code>uv run python ingest.py --rebuild</code> from a branch that contains it.</p>
+{% endif %}
+
+<p>
+  {% if can_write %}<a class="button" href="{{ urls.path('/-/work-orders/new') }}"><strong>+ Create a work order</strong></a>{% else %}<button type="button" disabled title="Sign in to create work orders">+ Create a work order</button> <span class="mx-help" style="display:inline">Creating work orders needs the signed-in user.</span>{% endif %}
+</p>
+
+<form method="get" action="{{ urls.path('/-/work-orders') }}" class="mx-field">
+  <label for="status">Show status</label>
+  <select id="status" name="status">
+    <option value="">all statuses</option>
+    {% for s in statuses %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ s }}</option>{% endfor %}
+  </select>
+  <input type="submit" value="Filter">
+</form>
+
+{% if orders %}
+<div class="table-wrapper"><table class="rows-and-columns">
+  <thead><tr><th scope="col">id</th><th scope="col">status</th><th scope="col">title</th><th scope="col">machine</th><th scope="col">plant</th><th scope="col">technician</th><th scope="col">requested</th><th scope="col">last change</th></tr></thead>
+  <tbody>
+  {% for o in orders %}
+    <tr>
+      <td><a href="{{ urls.path('/-/work-orders/' ~ o.work_order_id) }}">#{{ o.work_order_id }}</a></td>
+      <td><span class="mx-status mx-status-{{ o.status }}">{{ o.status }}</span></td>
+      <td>{{ o.title }}</td>
+      <td>{{ o.machine_name }} ({{ o.machine_id }})</td>
+      <td>{{ o.plant }}</td>
+      <td>{{ o.technician or "not assigned" }}</td>
+      <td>{{ o.requested_ts }}</td>
+      <td>{{ o.closed_ts or o.completed_ts or o.started_ts or o.planned_ts or o.requested_ts }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% elif not error %}
+<p class="message-info mx-empty"><strong>No work orders{% if status %} with status {{ status }}{% endif %}.</strong> {% if can_write %}Use <em>Create a work order</em> to add the first one.{% endif %}</p>
+{% endif %}
+
+<p class="mx-help">Statuses: requested → planned → in_progress (↔ waiting_parts) → done → closed. The database decides every change (trigger by Person 5). The same list is available as the query form <a href="{{ urls.database('machinex') }}/wo1_work_orders">WO1</a>.</p>
+{% endblock %}

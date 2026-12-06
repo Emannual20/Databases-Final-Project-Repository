@@ -63,4 +63,4 @@ Machines per plant:
 
 **Database size:** 103,833,600 bytes (25,350 pages of 4,096 bytes), about 99 MiB.
 
-**Next measurements (T-19):** the same load with the alert trigger switched on, to show what the trigger costs per row.
+**Next measurements (T-19):** Compare `uv run python ingest.py --rebuild` (default: `trg_telemetry_check_alert_rules` disabled during historical bulk load, then re-enabled for live inserts) against `uv run python ingest.py --rebuild --with-alert-triggers` (trigger active during the 876,100-row bulk load) to quantify per-row trigger overhead.

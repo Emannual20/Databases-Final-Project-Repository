@@ -12,6 +12,7 @@ Run from the project root:
 """
 import contextlib
 import io
+import re
 import shutil
 import sqlite3
 import sys
@@ -255,6 +256,83 @@ class QueryTests(PipelineTestCase):
         """Q7: Tom covers machine 17's plant (Gütersloh) as his home plant"""
         rows = self.run_query("q7_technicians_for_machine")
         self.assertIn(("Tom Brown", "home plant"), {(r[2], r[4]) for r in rows})
+
+
+class BulkLoadTriggerSwitchTests(PipelineTestCase):
+    """T-15 / T-19: bulk load disables the alert trigger by default and re-enables it after;
+    --with-alert-triggers keeps it active during load so Person 6 can measure its cost."""
+
+    def test_default_bulk_load_skips_historical_alerts_but_re_enables_trigger(self):
+        """default load produces 0 historical alerts, and a subsequent live reading triggers an alert"""
+        run_ingest(CLEAN, self.db)
+        conn = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0], 0)
+            trg = conn.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' "
+                "AND name='trg_telemetry_check_alert_rules'"
+            ).fetchone()[0]
+            self.assertEqual(trg, 1)
+            # Live breaching insert after bulk load fires the trigger once
+            conn.execute(
+                "INSERT INTO telemetry (machine_id, ts, volt, rotate, pressure, vibration) "
+                "VALUES (17, '2016-01-01 06:00:00', 170.0, 440.0, 100.0, 75.0)"
+            )
+            conn.execute(
+                "INSERT INTO telemetry (machine_id, ts, volt, rotate, pressure, vibration) "
+                "VALUES (17, '2016-01-01 07:00:00', 170.0, 440.0, 100.0, 80.0)"
+            )
+            conn.commit()
+            open_vib = conn.execute(
+                "SELECT COUNT(*) FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id "
+                "WHERE a.machine_id = 17 AND r.rule_code = 'VIB_HIGH_ABS' AND a.status = 'open'"
+            ).fetchone()[0]
+            self.assertEqual(open_vib, 1)
+        finally:
+            conn.close()
+
+    def test_with_alert_triggers_switch_fires_during_bulk_load(self):
+        """--with-alert-triggers keeps the trigger active during bulk load for benchmarking"""
+        args = ["--raw", str(CLEAN), "--db", str(self.db), "--no-download", "--rebuild", "--with-alert-triggers"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ingest.main(args)
+        conn = sqlite3.connect(self.db)
+        try:
+            alerts_created = conn.execute("SELECT COUNT(*) FROM alert").fetchone()[0]
+            self.assertGreater(alerts_created, 0)
+        finally:
+            conn.close()
+
+
+class IndexTests(PipelineTestCase):
+    """T-16: ingest.py creates Person 4's query indexes from indexes.sql after the load."""
+
+    def expected_indexes(self) -> set:
+        text = ingest.INDEX_FILE.read_text(encoding="utf-8")
+        names = set(re.findall(r"CREATE INDEX IF NOT EXISTS (\w+)", text))
+        self.assertTrue(names, "indexes.sql defines no index")
+        return names
+
+    def index_names(self) -> set:
+        conn = sqlite3.connect(self.db)
+        try:
+            return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        finally:
+            conn.close()
+
+    def test_load_creates_the_query_indexes(self):
+        """after a load, every index named in indexes.sql exists"""
+        run_ingest(CLEAN, self.db)
+        self.assertLessEqual(self.expected_indexes(), self.index_names())
+
+    def test_second_run_keeps_the_indexes_and_adds_nothing(self):
+        """a second run does not fail on the existing indexes and inserts 0 rows"""
+        run_ingest(CLEAN, self.db)
+        before = counts(self.db)
+        run_ingest(CLEAN, self.db, rebuild=False)
+        self.assertEqual(counts(self.db), before)
+        self.assertLessEqual(self.expected_indexes(), self.index_names())
 
 
 if __name__ == "__main__":

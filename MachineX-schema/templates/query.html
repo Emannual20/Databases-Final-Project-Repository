@@ -1,0 +1,87 @@
+{% extends "default:query.html" %}
+{#
+  templates/query.html | Owner: Person 7 (T-27)
+  Every query form uses this page. It extends Datasette 0.65.6's own
+  query.html; the content block is Datasette's, with three additions:
+  a help line under each field, the messages from
+  plugins/machinex_interface.py, and no result table when the input is
+  invalid (an empty or wrong table must never look like an answer).
+  Pages that are not MachineX canned queries (no "mx") look exactly as before.
+#}
+
+{% block title %}{% if mx %}{{ metadata.title or canned_query }} | MachineX{% else %}{{ super() }}{% endif %}{% endblock %}
+
+{% block extra_head %}
+{{- super() -}}
+{% include "_mx_style.html" %}
+{% endblock %}
+
+{% block content %}
+{% if not mx %}{{ super() }}{% else %}
+
+<h1 style="padding-left: 10px; border-left: 10px solid #{{ database_color(database) }}">{{ metadata.title or database }}{% if canned_query and not metadata.title %}: {{ canned_query }}{% endif %}</h1>
+
+{% block description_source_license %}{% include "_description_source_license.html" %}{% endblock %}
+
+{% if mx.problems %}
+<div class="mx-messages" role="alert">
+  {% for p in mx.problems %}
+    <p class="{{ 'message-error' if p.level == 'error' else 'message-warning' }}"><strong>{{ p.field }}:</strong> {{ p.message }}</p>
+  {% endfor %}
+  {% if mx.has_error %}<p class="mx-note">The query was not answered because of the problem above. Correct the field and press <em>Run query</em> again.</p>{% endif %}
+</div>
+{% endif %}
+
+<form class="sql mx-form" action="{{ urls.database(database) }}/{{ canned_query }}" method="get">
+    {% if named_parameter_values %}
+        <h3>Your input</h3>
+        {% for name, value in named_parameter_values.items() %}
+            <p class="mx-field{% if name in mx.error_fields %} mx-field-error{% endif %}">
+              <label for="qp{{ loop.index }}">{{ name }}</label>
+              <input type="text" id="qp{{ loop.index }}" name="{{ name }}" value="{{ value }}"
+                     aria-describedby="qp{{ loop.index }}-help"{% if name == 'plant' %} list="mx-plants"{% endif %}
+                     {% if name in mx.error_fields %}aria-invalid="true"{% endif %}>
+              <span class="mx-help" id="qp{{ loop.index }}-help">{{ mx.help.get(name, '') }}{% if name == 'as_of' and mx.period[0] %} Data covers {{ mx.period[0] }} to {{ mx.period[1] }}.{% endif %}</span>
+            </p>
+        {% endfor %}
+        <datalist id="mx-plants">{% for p in mx.plants %}<option value="{{ p }}">{% endfor %}</datalist>
+    {% endif %}
+    <p><input type="submit" value="Run query"></p>
+</form>
+
+{% if not mx.submitted %}
+    <p class="message-info">Fill in the fields and press <em>Run query</em>.</p>
+{% elif mx.has_error %}
+    {# result intentionally not shown #}
+{% elif display_rows %}
+<h3>Result: {% if truncated %}more than {% endif %}{{ "{:,}".format(display_rows|length) }} row{% if display_rows|length != 1 %}s{% endif %}</h3>
+<p class="export-links">This data as {% for name, url in renderers.items() %}<a href="{{ url }}">{{ name }}</a>{{ ", " if not loop.last }}{% endfor %}, <a href="{{ url_csv }}">CSV</a></p>
+<div class="table-wrapper"><table class="rows-and-columns">
+    <thead>
+        <tr>
+            {% for column in columns %}<th class="col-{{ column|to_css_class }}" scope="col">{{ column }}</th>{% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+    {% for row in display_rows %}
+        <tr>
+            {% for column, td in zip(columns, row) %}
+                <td class="col-{{ column|to_css_class }}">{{ td }}</td>
+            {% endfor %}
+        </tr>
+    {% endfor %}
+    </tbody>
+</table></div>
+{% elif error %}
+    <p class="message-error">The query could not run: {{ error }}</p>
+{% else %}
+    <p class="message-info mx-empty"><strong>No rows.</strong> {{ mx.empty_message }}</p>
+{% endif %}
+
+<details class="mx-sql"><summary>Show the SQL behind this form</summary>
+<pre id="sql-query">{% if query %}{{ query.sql }}{% endif %}</pre>
+<p>Your input is sent to SQLite as bound parameters (<code>:name</code>); it never becomes part of this SQL text.</p>
+</details>
+
+{% endif %}
+{% endblock %}

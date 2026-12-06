@@ -267,8 +267,8 @@ CREATE TABLE error_event (
                    REFERENCES machine (machine_id) ON DELETE RESTRICT,
     ts             TEXT    NOT NULL
                    CHECK (datetime(ts) IS NOT NULL AND datetime(ts) = ts),
-    error_code     TEXT    NOT NULL                -- source values: error1..error5
-                   CHECK (length(trim(error_code)) > 0),
+    error_code     TEXT    NOT NULL                -- data contract: error1..error5 only
+                   CHECK (error_code IN ('error1', 'error2', 'error3', 'error4', 'error5')),
     UNIQUE (machine_id, ts, error_code)
 );
 
@@ -330,6 +330,121 @@ CREATE UNIQUE INDEX ux_alert_one_active_per_rule
     ON alert (machine_id, alert_rule_id)
     WHERE status IN ('open', 'acknowledged');
 
+-- Trigger (T-15, Person 5): automatically opens an alert when an inserted
+-- telemetry reading breaches an active alert_rule.
+-- Supports both 'absolute_threshold' rules and 'baseline_deviation' rules
+-- (threshold = percent change vs the machine's preceding 7-day average).
+-- INSERT OR IGNORE relies on ux_alert_one_active_per_rule so a second
+-- breaching reading does not raise an error or create a duplicate active alert.
+CREATE TRIGGER trg_telemetry_check_alert_rules
+AFTER INSERT ON telemetry
+BEGIN
+    INSERT OR IGNORE INTO alert (
+        machine_id,
+        alert_rule_id,
+        telemetry_id,
+        triggered_ts,
+        observed_value,
+        message,
+        status
+    )
+    SELECT
+        r.machine_id,
+        r.alert_rule_id,
+        r.telemetry_id,
+        r.triggered_ts,
+        r.observed_val,
+        printf(
+            '%s: %s %.2f %s %.2f (rule %s)',
+            r.description,
+            r.metric,
+            r.observed_val,
+            r.operator,
+            r.threshold,
+            r.rule_code
+        ),
+        'open'
+    FROM (
+        SELECT
+            NEW.machine_id   AS machine_id,
+            ar.alert_rule_id AS alert_rule_id,
+            NEW.telemetry_id AS telemetry_id,
+            NEW.ts           AS triggered_ts,
+            ar.description   AS description,
+            ar.metric        AS metric,
+            ar.operator      AS operator,
+            ar.threshold     AS threshold,
+            ar.rule_code     AS rule_code,
+            CASE ar.rule_type
+                WHEN 'absolute_threshold' THEN
+                    CASE ar.metric
+                        WHEN 'volt'      THEN NEW.volt
+                        WHEN 'rotate'    THEN NEW.rotate
+                        WHEN 'pressure'  THEN NEW.pressure
+                        WHEN 'vibration' THEN NEW.vibration
+                    END
+                WHEN 'baseline_deviation' THEN
+                    (
+                        SELECT
+                            CASE
+                                WHEN AVG(
+                                    CASE ar.metric
+                                        WHEN 'volt'      THEN t.volt
+                                        WHEN 'rotate'    THEN t.rotate
+                                        WHEN 'pressure'  THEN t.pressure
+                                        WHEN 'vibration' THEN t.vibration
+                                    END
+                                ) IS NULL
+                                OR AVG(
+                                    CASE ar.metric
+                                        WHEN 'volt'      THEN t.volt
+                                        WHEN 'rotate'    THEN t.rotate
+                                        WHEN 'pressure'  THEN t.pressure
+                                        WHEN 'vibration' THEN t.vibration
+                                    END
+                                ) = 0 THEN NULL
+                                ELSE 100.0 * (
+                                    (CASE ar.metric
+                                        WHEN 'volt'      THEN NEW.volt
+                                        WHEN 'rotate'    THEN NEW.rotate
+                                        WHEN 'pressure'  THEN NEW.pressure
+                                        WHEN 'vibration' THEN NEW.vibration
+                                    END)
+                                    - AVG(
+                                        CASE ar.metric
+                                            WHEN 'volt'      THEN t.volt
+                                            WHEN 'rotate'    THEN t.rotate
+                                            WHEN 'pressure'  THEN t.pressure
+                                            WHEN 'vibration' THEN t.vibration
+                                        END
+                                    )
+                                ) / AVG(
+                                    CASE ar.metric
+                                        WHEN 'volt'      THEN t.volt
+                                        WHEN 'rotate'    THEN t.rotate
+                                        WHEN 'pressure'  THEN t.pressure
+                                        WHEN 'vibration' THEN t.vibration
+                                    END
+                                )
+                            END
+                        FROM telemetry t
+                        WHERE t.machine_id = NEW.machine_id
+                          AND t.ts >= datetime(NEW.ts, '-7 days')
+                          AND t.ts <  NEW.ts
+                    )
+            END AS observed_val
+        FROM alert_rule ar
+        WHERE ar.is_active = 1
+    ) r
+    WHERE r.observed_val IS NOT NULL
+      AND (
+          (r.operator = '>'  AND r.observed_val >  r.threshold) OR
+          (r.operator = '>=' AND r.observed_val >= r.threshold) OR
+          (r.operator = '<'  AND r.observed_val <  r.threshold) OR
+          (r.operator = '<=' AND r.observed_val <= r.threshold)
+      );
+END;
+
 -- work_order: planned maintenance work, created from an alert or from an
 -- operator's problem report.
 CREATE TABLE work_order (
@@ -381,6 +496,53 @@ CREATE TABLE work_order (
     CHECK (completed_ts IS NULL OR completed_ts >= requested_ts),
     CHECK (closed_ts IS NULL OR completed_ts IS NULL OR closed_ts >= completed_ts)
 );
+
+-- Trigger (T-14, Person 5): enforces legal work-order status transitions.
+-- Allowed state machine:
+--   requested -> planned -> in_progress <-> waiting_parts,
+--   in_progress -> done -> closed
+-- No-op status updates (OLD.status = NEW.status, e.g. editing notes) are allowed.
+-- Any other status transition aborts with: illegal status change: <old> -> <new>
+CREATE TRIGGER trg_work_order_status_transitions
+BEFORE UPDATE OF status ON work_order
+WHEN OLD.status <> NEW.status
+ AND NOT (
+     (OLD.status = 'requested'     AND NEW.status = 'planned') OR
+     (OLD.status = 'planned'       AND NEW.status = 'in_progress') OR
+     (OLD.status = 'in_progress'   AND NEW.status = 'waiting_parts') OR
+     (OLD.status = 'waiting_parts' AND NEW.status = 'in_progress') OR
+     (OLD.status = 'in_progress'   AND NEW.status = 'done') OR
+     (OLD.status = 'done'          AND NEW.status = 'closed')
+ )
+BEGIN
+    SELECT CASE OLD.status || ' -> ' || NEW.status
+        WHEN 'requested -> in_progress'      THEN RAISE(ABORT, 'illegal status change: requested -> in_progress')
+        WHEN 'requested -> waiting_parts'    THEN RAISE(ABORT, 'illegal status change: requested -> waiting_parts')
+        WHEN 'requested -> done'             THEN RAISE(ABORT, 'illegal status change: requested -> done')
+        WHEN 'requested -> closed'           THEN RAISE(ABORT, 'illegal status change: requested -> closed')
+        WHEN 'planned -> requested'          THEN RAISE(ABORT, 'illegal status change: planned -> requested')
+        WHEN 'planned -> waiting_parts'      THEN RAISE(ABORT, 'illegal status change: planned -> waiting_parts')
+        WHEN 'planned -> done'               THEN RAISE(ABORT, 'illegal status change: planned -> done')
+        WHEN 'planned -> closed'             THEN RAISE(ABORT, 'illegal status change: planned -> closed')
+        WHEN 'in_progress -> requested'      THEN RAISE(ABORT, 'illegal status change: in_progress -> requested')
+        WHEN 'in_progress -> planned'        THEN RAISE(ABORT, 'illegal status change: in_progress -> planned')
+        WHEN 'in_progress -> closed'         THEN RAISE(ABORT, 'illegal status change: in_progress -> closed')
+        WHEN 'waiting_parts -> requested'    THEN RAISE(ABORT, 'illegal status change: waiting_parts -> requested')
+        WHEN 'waiting_parts -> planned'      THEN RAISE(ABORT, 'illegal status change: waiting_parts -> planned')
+        WHEN 'waiting_parts -> done'         THEN RAISE(ABORT, 'illegal status change: waiting_parts -> done')
+        WHEN 'waiting_parts -> closed'       THEN RAISE(ABORT, 'illegal status change: waiting_parts -> closed')
+        WHEN 'done -> requested'             THEN RAISE(ABORT, 'illegal status change: done -> requested')
+        WHEN 'done -> planned'               THEN RAISE(ABORT, 'illegal status change: done -> planned')
+        WHEN 'done -> in_progress'           THEN RAISE(ABORT, 'illegal status change: done -> in_progress')
+        WHEN 'done -> waiting_parts'         THEN RAISE(ABORT, 'illegal status change: done -> waiting_parts')
+        WHEN 'closed -> requested'           THEN RAISE(ABORT, 'illegal status change: closed -> requested')
+        WHEN 'closed -> planned'             THEN RAISE(ABORT, 'illegal status change: closed -> planned')
+        WHEN 'closed -> in_progress'         THEN RAISE(ABORT, 'illegal status change: closed -> in_progress')
+        WHEN 'closed -> waiting_parts'       THEN RAISE(ABORT, 'illegal status change: closed -> waiting_parts')
+        WHEN 'closed -> done'                THEN RAISE(ABORT, 'illegal status change: closed -> done')
+        ELSE RAISE(ABORT, 'illegal status change')
+    END;
+END;
 
 -- maintenance_event: a maintenance/replacement of a component (source:
 -- maint.csv). work_order_id is NULL for historical source records and

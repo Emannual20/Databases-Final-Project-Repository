@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{# templates/mx_work_order_new.html | Owner: Person 7 (T-18). Create a work order in two steps:
+   1. choose the machine (its plant decides which technicians Q7 allows),
+   2. fill in the work order. The technician list comes from WO3, Q7's join. #}
+{% block title %}Create a work order | MachineX{% endblock %}
+{% block extra_head %}{% include "_mx_style.html" %}{% endblock %}
+{% block body_class %}mx-work-order-new{% endblock %}
+{% block crumbs %}<p class="crumbs"><a href="{{ urls.instance() }}">home</a> / <a href="{{ urls.database('machinex') }}">machinex</a> / <a href="{{ urls.path('/-/work-orders') }}">work orders</a></p>{% endblock %}
+
+{% block content %}
+<h1>Create a work order</h1>
+{% include "_mx_signin.html" %}
+
+{% if error %}
+<div class="mx-messages" role="alert">
+  <p class="message-error"><strong>The work order was not created.</strong> {{ error }}</p>
+  {% if db_message %}
+  <p>Database rejection: <span class="mx-db-message">{{ db_message }}</span></p>
+  <p class="mx-note">{{ explanation }}</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="get" action="{{ urls.path('/-/work-orders/new') }}" id="mx-step1">
+<fieldset class="mx-box"><legend>1. Machine</legend>
+  <p class="mx-field{% if field == 'machine_id' %} mx-field-error{% endif %}">
+    <label for="machine_id">Machine</label>
+    <select id="machine_id" name="machine_id" aria-describedby="machine-help">
+      <option value="">choose a machine</option>
+      {% set ns = namespace(plant=None) %}
+      {% for m in machines %}
+        {% if m.plant != ns.plant %}{% if ns.plant %}</optgroup>{% endif %}<optgroup label="{{ m.plant }}">{% set ns.plant = m.plant %}{% endif %}
+        <option value="{{ m.machine_id }}"{% if machine and machine.machine_id == m.machine_id %} selected{% endif %}>{{ m.machine_name }} (id {{ m.machine_id }})</option>
+      {% endfor %}
+      {% if ns.plant %}</optgroup>{% endif %}
+    </select>
+    <noscript><input type="submit" value="Show technicians for this machine"></noscript>
+    <span class="mx-help" id="machine-help">The machine's plant decides which technicians can be assigned (Q7).</span>
+  </p>
+  {% if form.machine_id and not machine %}<p class="message-error">No machine exists with ID {{ form.machine_id }}. Please select a valid machine.</p>{% endif %}
+  {% if machine %}
+  <dl class="mx-grid">
+    <dt>Machine</dt><dd>{{ machine.machine_name }} (id {{ machine.machine_id }})</dd>
+    <dt>Type</dt><dd>{{ machine.machine_type }}</dd>
+    <dt>Plant</dt><dd>{{ machine.plant }}</dd>
+    <dt>History</dt><dd><a href="{{ urls.database('machinex') }}/q2_machine_history?machine_id={{ machine.machine_id }}&amp;as_of={{ form.requested_ts|urlencode }}">Q2: last 7 days on this machine</a> · <a href="{{ urls.database('machinex') }}/q7_technicians_for_machine?machine_id={{ machine.machine_id }}">Q7: technicians for this machine</a></dd>
+  </dl>
+  {% endif %}
+</fieldset>
+</form>
+
+{% if machine %}
+<form method="post" action="{{ urls.path('/-/work-orders/new') }}" id="mx-step2">
+<input type="hidden" name="csrftoken" value="{{ csrftoken() }}">
+<input type="hidden" name="machine_id" value="{{ machine.machine_id }}">
+<fieldset class="mx-box"{% if not can_write %} disabled{% endif %}><legend>2. Work order for {{ machine.machine_name }}, {{ machine.plant }}</legend>
+
+  <p class="mx-field{% if field == 'title' %} mx-field-error{% endif %}">
+    <label for="title">Title (required)</label>
+    <input type="text" id="title" name="title" value="{{ form.title or '' }}" maxlength="200" required aria-describedby="title-help">
+    <span class="mx-help" id="title-help">What needs to be done, for example "Inspect spindle vibration".</span>
+  </p>
+
+  <p class="mx-field{% if field == 'description' %} mx-field-error{% endif %}">
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="3" maxlength="2000">{{ form.description or '' }}</textarea>
+  </p>
+
+  <p class="mx-field{% if field in ('request_source', 'alert_id') %} mx-field-error{% endif %}">
+    <label for="request_source">Raised from</label>
+    <select id="request_source" name="request_source">
+      <option value="operator_report"{% if form.request_source != 'alert' %} selected{% endif %}>an operator report</option>
+      <option value="alert"{% if form.request_source == 'alert' %} selected{% endif %}{% if not alerts %} disabled{% endif %}>an alert of this machine</option>
+    </select>
+    {% if alerts %}
+    <label for="alert_id" style="min-width:0">alert</label>
+    <select id="alert_id" name="alert_id">
+      <option value="">none</option>
+      {% for a in alerts %}<option value="{{ a.alert_id }}"{% if form.alert_id|string == a.alert_id|string %} selected{% endif %}>#{{ a.alert_id }} {{ a.triggered_ts }} ({{ a.status }}): {{ a.message[:80] }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <span class="mx-help">This machine has no alerts in the database, so the work order is raised from an operator report.</span>
+    {% endif %}
+  </p>
+
+  <p class="mx-field{% if field == 'technician_id' %} mx-field-error{% endif %}">
+    <label for="technician_id">Technician</label>
+    {% if technicians %}
+    <select id="technician_id" name="technician_id" aria-describedby="tech-help">
+      <option value="">assign later (status requested needs no technician)</option>
+      {% for t in technicians %}<option value="{{ t.technician_id }}"{% if form.technician_id|string == t.technician_id|string %} selected{% endif %}>{{ t.technician }}: {{ t.specialty }}, {{ t.assignment }} {{ t.plant }}</option>{% endfor %}
+    </select>
+    <span class="mx-help" id="tech-help">Only technicians who cover {{ machine.plant }} are listed (Q7). The server checks this again before saving.</span>
+    {% else %}
+    <span class="message-warning">No active technician covers {{ machine.plant }}. The work order can be created without a technician, but it cannot be planned until coverage exists.</span>
+    {% endif %}
+  </p>
+
+  <p class="mx-field{% if field == 'requested_ts' %} mx-field-error{% endif %}">
+    <label for="requested_ts">Requested at (required)</label>
+    <input type="text" id="requested_ts" name="requested_ts" value="{{ form.requested_ts }}" required aria-describedby="ts-help" placeholder="2015-03-31 06:00:00">
+    <span class="mx-help" id="ts-help">Data time, YYYY-MM-DD HH:MM:SS. The data covers {{ period[0] }} to {{ period[1] }}; MachineX never uses today's date.</span>
+  </p>
+
+  <p class="mx-help">A new work order always starts as <strong>requested</strong>. Plan, start and close it on its own page.</p>
+  <p><input type="submit" value="Create work order"{% if not can_write %} disabled title="Sign in to create work orders"{% endif %}></p>
+</fieldset>
+</form>
+{% endif %}
+
+<script>
+// Choosing another machine reloads step 1, so the technician list always
+// comes from the database for that machine's plant (WO3 = Q7 with ids).
+document.getElementById('machine_id').addEventListener('change', function () {
+  document.getElementById('mx-step1').submit();
+});
+</script>
+{% endblock %}
