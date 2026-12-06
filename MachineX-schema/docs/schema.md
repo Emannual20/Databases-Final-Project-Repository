@@ -67,7 +67,7 @@ even though they could be derived: the composite foreign keys need them to prove
 ## 2. Build and verify
 
 ```
-uv run python tests/test_schema.py          # 70 schema tests, in memory
+uv run python tests/test_schema.py          # 82 schema tests, in memory
 uv run python ingest.py --rebuild           # builds machinex.db from schema.sql + seed.sql + the CSVs
 ```
 
@@ -209,7 +209,7 @@ Unique: `(machine_id, ts)` and `(telemetry_id, machine_id)` (the second exists o
 | error_event_id | INTEGER | PK | |
 | machine_id | INTEGER | NOT NULL, FK | |
 | ts | TEXT | NOT NULL, valid date | |
-| error_code | TEXT | NOT NULL, not blank | Source `error1`..`error5` |
+| error_code | TEXT | NOT NULL, `error1`..`error5` only (CHECK) | Source `error1`..`error5` |
 
 Unique: `(machine_id, ts, error_code)`, because different errors can occur at the same moment.
 

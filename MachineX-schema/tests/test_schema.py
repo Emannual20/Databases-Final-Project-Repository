@@ -193,6 +193,13 @@ class ErrorEventTests(unittest.TestCase):
         add_error(conn, code="error3")
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM error_event").fetchone()[0], 2)
 
+    def test_unknown_error_code_rejected(self):
+        """CHECK: only error1..error5 are valid error codes"""
+        conn = fresh_db()
+        add_machine(conn)
+        with self.assertRaises(sqlite3.IntegrityError):
+            add_error(conn, code="error9")
+
     def test_duplicate_error_rejected(self):
         """the same error code twice at the same moment is rejected"""
         conn = fresh_db()

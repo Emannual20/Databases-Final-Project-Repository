@@ -267,8 +267,8 @@ CREATE TABLE error_event (
                    REFERENCES machine (machine_id) ON DELETE RESTRICT,
     ts             TEXT    NOT NULL
                    CHECK (datetime(ts) IS NOT NULL AND datetime(ts) = ts),
-    error_code     TEXT    NOT NULL                -- source values: error1..error5
-                   CHECK (length(trim(error_code)) > 0),
+    error_code     TEXT    NOT NULL                -- data contract: error1..error5 only
+                   CHECK (error_code IN ('error1', 'error2', 'error3', 'error4', 'error5')),
     UNIQUE (machine_id, ts, error_code)
 );
 

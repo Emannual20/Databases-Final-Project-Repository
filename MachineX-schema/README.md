@@ -28,7 +28,7 @@ Work orders are under **Menu → Work orders**. `--open` signs this browser in, 
 uv run python -m unittest discover -s tests -v
 ```
 
-145 tests: the schema rules and triggers (`tests/test_schema.py`), the pipeline and queries (`tests/test_pipeline.py`) and the interface (`tests/test_interface.py`). They use small fixtures and need no download.
+146 tests: the schema rules and triggers (`tests/test_schema.py`), the pipeline and queries (`tests/test_pipeline.py`) and the interface (`tests/test_interface.py`). They use small fixtures and need no download.
 
 To see bad data being quarantined:
 
