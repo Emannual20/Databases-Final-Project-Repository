@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "datasette>=0.65",
+    "duckdb>=2.0.1",
 ]
 
 [tool.uv]
