@@ -15,7 +15,7 @@ What an AI tool produced, what was wrong with it, what we changed, and the evide
 
 ## Entries
 
-### 2026-11-30 · _(name of the member who ran it)_ · T-02 to T-10, repository restructure
+### 2026-11-30 · Sanjay · T-02 to T-10, repository restructure
 
 - **Asked:** Claude (Anthropic) was asked to fix five issues found in a review of the repository: the schema did not match the RICE & SHINE story, one machine gave too little data, the file paths were broken, the planning documents were missing, and there was no data pipeline.
 - **It produced:** schema v3 (company tables added to Sanjay's v2), `seed.sql`, `data/download.py`, `ingest.py`, `queries.sql`, `serve.py`, the pipeline tests and fixtures, and drafts of every document in `docs/`.
