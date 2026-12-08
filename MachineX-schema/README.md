@@ -2,7 +2,7 @@
 
 HSBI Databases final project (WS 2026/27), team of 9.
 
-RICE & SHINE builds rice transplanters, grain drills and combine headers in five small plants. Its technicians inspect machines by the calendar, so they check healthy machines while degrading ones fail without warning. MachineX loads a year of hourly sensor data for 100 machines into one SQLite file and ranks the machines that drift furthest from their own normal, so the technician goes to the right machine first.
+RICE & SHINE builds rice transplanters, grain drills and combine headers in five small plants. Its technicians inspect machines by the calendar, so they check healthy machines while degrading ones fail without warning. The source dataset describes 100 machines; the operational database is scoped to the project's selected machine, ID 17 (Machining Centre 3 in Warendorf), with its complete history retained.
 
 Start here: [story](docs/story.md) · [case brief](docs/case-brief.md) · [charter](docs/charter.md) · [requirements and dates](docs/requirements.md) · [backlog](docs/backlog.md) · [team](docs/team.md)
 
@@ -12,11 +12,11 @@ You need [uv](https://docs.astral.sh/uv/). From the project folder:
 
 ```
 uv sync                          # 1. install Python dependencies (Datasette)
-uv run python ingest.py          # 2. download the data (first run only) and build machinex.db
+uv run python ingest.py --machine-id 17 --rebuild  # 2. download and build the single-machine database
 uv run python serve.py --open    # 3. open the database and all queries in the browser
 ```
 
-Step 2 downloads about 80 MB the first time and the load takes about a minute. Running it again adds 0 rows. To start over, use `uv run python ingest.py --rebuild`.
+Step 2 downloads about 80 MB the first time. The import report separates source, selected, inserted, updated, duplicate, rejected, filtered, and final row counts. Rerunning without `--rebuild` inserts no duplicates. Machine ID 17 is the default and can be changed explicitly with `--machine-id`.
 
 In the browser, open **Q1** and enter `as_of` = `2015-03-31 06:00:00`, leaving `plant` empty. Machining Centre 3 in Warendorf comes first. It fails the next morning.
 
@@ -26,12 +26,12 @@ In the browser, open **Q1** and enter `as_of` = `2015-03-31 06:00:00`, leaving `
 uv run python -m unittest discover -s tests -v
 ```
 
-90 tests: the schema rules (`tests/test_schema.py`) and the pipeline and queries (`tests/test_pipeline.py`). They use small fixtures and need no download.
+The schema rules and pipeline/query tests use small fixtures and need no download. They verify machine filtering, history retention, quarantine, transaction rollback, and repeat imports.
 
 To see bad data being quarantined:
 
 ```
-uv run python ingest.py --raw tests/fixtures/dirty --db demo.db --rebuild
+uv run python ingest.py --raw tests/fixtures/dirty --db demo.db --machine-id 17 --rebuild
 ```
 
 ## What is where
@@ -50,7 +50,7 @@ uv run python ingest.py --raw tests/fixtures/dirty --db demo.db --rebuild
 
 ## Rules for this repository
 
-- No `.db`, `.parquet`, CSV downloads, credentials or personal data in Git (see `.gitignore`).
+- No `.db`, `.parquet`, raw CSV downloads, credentials or personal data in Git (see `MachineX-schema/.gitignore`).
 - Every connection runs `PRAGMA foreign_keys = ON`.
 - Every query that takes input uses bound parameters (`?` or `:name`), never string formatting.
 - Commit messages name their backlog item, for example `T-14: work-order transition trigger`.
