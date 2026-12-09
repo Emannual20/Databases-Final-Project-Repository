@@ -159,13 +159,23 @@ def recently_maintained(conn, ts: str) -> set:
     """, (ts, ts))}
 
 
+def checkin_rule_filter(conn) -> str:
+    """Coexistence with the T-15 trigger (migration 007, local proposal): where
+    alert_rule.evaluation_mode exists, the check-in reads only the rules meant
+    for the 24 h average ('daily_average' or 'both'). Without the column every
+    baseline rule is read, as before."""
+    if any(r[1] == "evaluation_mode" for r in conn.execute("PRAGMA table_info(alert_rule)")):
+        return " AND evaluation_mode IN ('daily_average', 'both')"
+    return ""
+
+
 def detect(conn, day: Date) -> list:
     """Every (machine, rule) breach on this morning, with its evidence."""
     ts = as_of(day)
     rules = conn.execute("""
         SELECT alert_rule_id, rule_code, metric, operator, threshold
         FROM alert_rule WHERE rule_type = 'baseline_deviation' AND is_active = 1
-    """).fetchall()
+    """ + checkin_rule_filter(conn)).fetchall()
     errors = errors_last_24h(conn, ts)
     maintained = recently_maintained(conn, ts)
 
@@ -211,9 +221,17 @@ def summary(metric: str, change: float, matching: dict) -> str:
 def generate(conn, day: Date) -> dict:
     """Open an alert for every new breach. Safe to run again for the same day:
     a breach already covered by an active alert, or by an alert raised (and
-    maybe ticked) this morning, is not raised twice."""
+    maybe ticked) this morning, is not raised twice.
+
+    Ownership (coexistence with the T-15 trigger): the check-in manages only
+    its own alerts, the ones with telemetry_id IS NULL. An alert the trigger
+    opened (telemetry_id = the reading) is never closed, adopted or counted
+    here. If such an alert already holds the same machine and rule (possible
+    only for a rule both evaluate, VIB_BASELINE_30), ux_alert_one_active_per_rule
+    allows no second active alert: the finding is counted as
+    held_by_immediate_alert and nothing is written for it."""
     ts = as_of(day)
-    created = carried = fixed = normal = 0
+    created = carried = fixed = normal = held = 0
     findings = detect(conn, day)
     firing = {(f["machine_id"], f["rule"]["alert_rule_id"]) for f in findings}
     maintained = recently_maintained(conn, ts)
@@ -221,6 +239,7 @@ def generate(conn, day: Date) -> dict:
         SELECT a.alert_id, a.machine_id, a.alert_rule_id, a.triggered_ts, r.metric
         FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id
         WHERE a.status IN ('open', 'acknowledged') AND a.triggered_ts < ?
+          AND a.telemetry_id IS NULL
     """, (ts,)).fetchall()
 
     with conn:
@@ -243,10 +262,17 @@ def generate(conn, day: Date) -> dict:
             rid = f["rule"]["alert_rule_id"]
             if conn.execute("""
                 SELECT 1 FROM alert
-                WHERE machine_id = ? AND alert_rule_id = ?
+                WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NULL
                   AND (status IN ('open', 'acknowledged') OR triggered_ts = ?)
             """, (f["machine_id"], rid, ts)).fetchone():
                 carried += 1
+                continue
+            if conn.execute("""
+                SELECT 1 FROM alert
+                WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NOT NULL
+                  AND status IN ('open', 'acknowledged')
+            """, (f["machine_id"], rid)).fetchone():
+                held += 1
                 continue
             conn.execute("""
                 INSERT INTO alert (machine_id, alert_rule_id, telemetry_id, triggered_ts,
@@ -255,7 +281,8 @@ def generate(conn, day: Date) -> dict:
             """, (f["machine_id"], rid, ts, f["change_pct"], f["message"]))
             created += 1
     return {"created": created, "already_known": carried,
-            "closed_fixed": fixed, "closed_back_to_normal": normal}
+            "closed_fixed": fixed, "closed_back_to_normal": normal,
+            "held_by_immediate_alert": held}
 
 
 # ---------------------------------------------------------------------
@@ -264,7 +291,9 @@ def generate(conn, day: Date) -> dict:
 
 def daily_report(conn, day: Date) -> dict:
     """Tasks pending on this morning (raised on or before it, not closed
-    before it), plus the ones closed in the 24 h up to it."""
+    before it), plus the ones closed in the 24 h up to it. Only the check-in's
+    own alerts (telemetry_id IS NULL) are tasks; the T-15 trigger's alerts are
+    shown separately as immediate alerts."""
     ts = as_of(day)
     alerts = [dict(r) for r in conn.execute("""
         SELECT a.alert_id, a.machine_id, a.triggered_ts, a.observed_value, a.message,
@@ -277,7 +306,7 @@ def daily_report(conn, day: Date) -> dict:
         JOIN machine m       ON m.machine_id = a.machine_id
         JOIN machine_type mt ON mt.source_model = m.model
         JOIN plant p         ON p.plant_id = m.plant_id
-        WHERE a.triggered_ts <= :ts
+        WHERE a.triggered_ts <= :ts AND a.telemetry_id IS NULL
           AND (a.closed_ts IS NULL OR a.closed_ts > datetime(:ts, '-24 hours'))
     """, {"ts": ts})]
 

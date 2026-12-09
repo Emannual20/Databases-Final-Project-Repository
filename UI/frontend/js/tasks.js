@@ -20,18 +20,44 @@ export function recordReport(day) {
   return postJSON("/api/daily-report/generate", { date: day });
 }
 
+// Findings the check-in cannot record because an immediate alert of the database trigger already holds the
+// same machine and rule (only possible for a rule both systems evaluate, e.g. VIB_BASELINE_30), and the
+// immediate alerts Record tasks leaves alone. Both come from the read-only preview.
+function coexistenceHTML(preview) {
+  const held = preview.held_by_immediate_alert || [];
+  const imm = preview.immediate_alerts_active_not_managed_here || 0;
+  if (!held.length && !imm) return "";
+  const heldList = held.map((h) => `<a href="#/machine/${h.machine_id}">machine ${h.machine_id}</a> ${esc(h.rule)} ${
+    h.change_pct > 0 ? "+" : ""}${h.change_pct} %`).join(", ");
+  return `<div class="record-bar coexist hint">${imm ? `<span>${chip_(imm)} immediate alert${imm === 1 ? "" : "s"} from the database trigger
+      ${imm === 1 ? "is" : "are"} active. Record tasks does not close or adopt them; an administrator manages them in
+      <a href="#/predictive">Recorded alerts</a>.</span>` : ""}
+    ${held.length ? `<span><strong>${held.length} finding${held.length === 1 ? "" : "s"} held by an immediate alert</strong> on the same rule
+      (${heldList}): the database allows one active alert per machine and rule, so the check-in shows the finding here
+      instead of recording a second alert. Pending group decision (shared rule).</span>` : ""}</div>`;
+}
+const chip_ = (n) => `<span class="chip info">${n}</span>`;
+
 export function recordBarHTML(preview) {
   if (!preview) return "";
   const n = preview.new_tasks.length;
   if (!n && !preview.older_open_tasks_to_recheck) {
     return `<div class="record-bar"><span class="chip low">✓ Check-in up to date</span>
-      <span class="hint">The 06:00 predictive check finds nothing new to record.</span></div>`;
+      <span class="hint">The 06:00 predictive check finds nothing new to record.</span></div>${coexistenceHTML(preview)}`;
   }
   return `<div class="record-bar notice warn">
       <span><strong>${n} new task${n === 1 ? "" : "s"}</strong> found by the 06:00 predictive check, not recorded yet${
         preview.older_open_tasks_to_recheck ? `; ${preview.older_open_tasks_to_recheck} older open task(s) to re-check` : ""}.</span>
       <button class="btn primary small" id="record-tasks" data-admin="Administrator access required to record tasks.">Record tasks</button>
-      <span class="hint">Viewing never writes; this button does.<span class="public-hint"> Public demo: an administrator records tasks.</span></span></div>`;
+      <span class="hint">Viewing never writes; this button does.<span class="public-hint"> Public demo: an administrator records tasks.</span></span></div>${coexistenceHTML(preview)}`;
+}
+
+// One line after Record tasks: what the check-in did to its OWN tasks, and that immediate alerts were not touched.
+export function recordedText(g) {
+  if (!g) return "Tasks recorded";
+  return `Tasks recorded: ${g.created} new, ${g.closed_fixed + g.closed_back_to_normal} closed automatically` +
+    (g.held_by_immediate_alert ? `, ${g.held_by_immediate_alert} held by an immediate alert` : "") +
+    ". Immediate alerts were not changed.";
 }
 
 const CLOSED_TEXT = {
@@ -76,6 +102,7 @@ export function taskCardHTML(t, { showMachine = true } = {}) {
         <div class="task-head">
           ${machine}
           <span class="badge ${t.kind}">${t.kind === "maintenance" ? "Maintenance" : "Inspection"}</span>
+          ${t.origin === "reading" ? `<span class="chip info" title="Opened by the database trigger trg_telemetry_check_alert_rules when a reading was inserted; not found by the 06:00 check-in">Database trigger (T-15) · ${esc(t.rule_code || "")} ${esc(t.rule_condition || "")}</span>` : ""}
         </div>
         <p class="task-problem">${esc(t.problem)}</p>
         ${evidenceHTML(t)}

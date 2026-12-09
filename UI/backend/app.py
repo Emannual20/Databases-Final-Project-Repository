@@ -214,7 +214,9 @@ def api_machine(conn, req):
 
     alerts = one(conn, """
         SELECT COUNT(*) AS total,
-               SUM(status IN ('open', 'acknowledged')) AS active
+               SUM(status IN ('open', 'acknowledged')) AS active,
+               SUM(status IN ('open', 'acknowledged') AND telemetry_id IS NOT NULL) AS active_immediate,
+               SUM(status IN ('open', 'acknowledged') AND telemetry_id IS NULL) AS active_checkin
         FROM alert WHERE machine_id = ? AND triggered_ts <= ?
     """, (machine_id, as_of))
     work_orders = one(conn, """
@@ -229,7 +231,8 @@ def api_machine(conn, req):
         "errors": {"total": sum(e["count"] for e in errors_by_code), "by_code": errors_by_code},
         "failures": {"total": sum(f["count"] for f in failures_by_component), "by_component": failures_by_component},
         "maintenance": {"total": sum(x["count"] for x in maintenance_by_component), "by_component": maintenance_by_component},
-        "alerts": {"total": alerts["total"], "active": alerts["active"] or 0},
+        "alerts": {"total": alerts["total"], "active": alerts["active"] or 0,
+                   "active_immediate": alerts["active_immediate"] or 0, "active_checkin": alerts["active_checkin"] or 0},
         "work_orders": {"total": work_orders["total"], "open": work_orders["open"] or 0},
         "recent_events": recent_events,
         "as_of": None if as_of.startswith("9999") else as_of,
@@ -270,19 +273,32 @@ def api_report_preview(conn, req):
     day = day_from(req.query.get("date"))
     ts = predictive.as_of(day)
     findings = predictive.detect(conn, day)
-    new = []
+    new, held = [], []
     for f in findings:
         rid = f["rule"]["alert_rule_id"]
-        if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ?
+        item = {"machine_id": f["machine_id"], "rule": f["rule"]["rule_code"],
+                "change_pct": f["change_pct"], "message": f["message"]}
+        # Same ownership rules as predictive.generate: only the check-in's own alerts (telemetry_id NULL)
+        # make a finding "already known"; an active trigger alert on the same machine and rule holds it.
+        if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NULL
                            AND (status IN ('open', 'acknowledged') OR triggered_ts = ?)""",
-                        (f["machine_id"], rid, ts)).fetchone() is None:
-            new.append({"machine_id": f["machine_id"], "rule": f["rule"]["rule_code"],
-                        "change_pct": f["change_pct"], "message": f["message"]})
+                        (f["machine_id"], rid, ts)).fetchone() is not None:
+            continue
+        if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NOT NULL
+                           AND status IN ('open', 'acknowledged')""", (f["machine_id"], rid)).fetchone() is not None:
+            held.append(item)
+        else:
+            new.append(item)
     stale = conn.execute("""SELECT COUNT(*) FROM alert WHERE status IN ('open', 'acknowledged')
-                            AND triggered_ts < ?""", (ts,)).fetchone()[0]
+                            AND triggered_ts < ? AND telemetry_id IS NULL""", (ts,)).fetchone()[0]
+    immediate = conn.execute("""SELECT COUNT(*) FROM alert WHERE status IN ('open', 'acknowledged')
+                                AND triggered_ts <= ? AND telemetry_id IS NOT NULL""", (ts,)).fetchone()[0]
     return {"date": day.isoformat(), "as_of": ts, "findings": len(findings), "new_tasks": new,
+            "held_by_immediate_alert": held,
             "older_open_tasks_to_recheck": stale,
-            "note": "Preview only. Nothing has been written."}
+            "immediate_alerts_active_not_managed_here": immediate,
+            "note": "Preview only. Nothing has been written. Record tasks manages only the check-in's own tasks; "
+                    "immediate alerts from the database trigger are acknowledged and resolved in Recorded alerts."}
 
 
 def api_docs(conn, req):
@@ -337,13 +353,29 @@ def annotate_evidence(conn, report: dict) -> dict:
     ids = [t["alert_id"] for t in report.get("tasks", [])]
     if not ids:
         return report
-    metric = {r[0]: r[1] for r in conn.execute(
-        f"""SELECT a.alert_id, r.metric FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id
+    info = {r[0]: r for r in conn.execute(
+        f"""SELECT a.alert_id, r.metric, r.rule_code, r.rule_type, a.telemetry_id, r.operator, r.threshold
+            FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id
             WHERE a.alert_id IN ({','.join('?' * len(ids))})""", ids)}
     for t in report["tasks"]:
-        if t["alert_id"] in metric:
-            t["metric"] = metric[t["alert_id"]]
-            t["evidence"] = thresholds.task_evidence(conn, t["machine"]["machine_id"], t["metric"], t["raised"])
+        a = info.get(t["alert_id"])
+        if a is None:
+            continue
+        t["metric"] = a["metric"]
+        # Origin of the alert row (see industrial/alerts.py): the T-15 trigger stores the triggering
+        # reading, the daily check-in stores none. observed_value of an absolute rule is the reading
+        # itself, not a percentage, so the interface must not print it as "change %".
+        t["origin"] = "reading" if a["telemetry_id"] is not None else "checkin"
+        t["rule_code"], t["rule_type"] = a["rule_code"], a["rule_type"]
+        t["rule_condition"] = f"{a['operator']} {a['threshold']:g}" + (" %" if a["rule_type"] == "baseline_deviation" else "")
+        # The 24 h / 7-day evidence belongs to the check-in's own rule; attach it only when that is
+        # the rule of this alert (a reading-level or absolute-rule alert was decided differently).
+        evidence = None
+        if t["origin"] == "checkin":
+            evidence = thresholds.task_evidence(conn, t["machine"]["machine_id"], t["metric"], t["raised"])
+            if evidence and evidence.get("rule_code") != a["rule_code"]:
+                evidence = None
+        t["evidence"] = evidence
     return report
 
 
@@ -368,10 +400,13 @@ def api_set_inspected(conn, req):
     inspected = req.body.get("inspected")
     if not isinstance(inspected, bool):
         raise BadRequest('body needs "inspected": true or false')
-    row = conn.execute("SELECT status, acknowledged_ts, closed_ts FROM alert WHERE alert_id = ?",
+    row = conn.execute("SELECT status, acknowledged_ts, closed_ts, telemetry_id FROM alert WHERE alert_id = ?",
                        (req.args[0],)).fetchone()
     if row is None:
         raise NotFound(f"task {req.args[0]} not found")
+    if row["telemetry_id"] is not None:
+        raise TaskLocked(f"alert {req.args[0]} is an immediate alert opened by the database trigger, not a check-in "
+                         "task. Acknowledge or resolve it in Predictive maintenance -> Recorded alerts.")
     lock = alert_lock(row)
     if inspected and lock is not None:
         text = {"fixed": "it was closed automatically because the component was replaced",
@@ -451,6 +486,7 @@ AUDIT_ACTION = {
     "/api/scenarios/{id}/delete": ("scenario_deleted", "operational_scenario"),
     "/api/work-orders": ("work_order_created", "work_order"),
     "/api/work-orders/{id}/status": ("work_order_status_changed", "work_order"),
+    "/api/alerts/{id}/status": ("alert_status_changed", "alert"),
 }
 
 
@@ -620,6 +656,10 @@ class Handler(BaseHTTPRequestHandler):
             detail = f"date={req.body.get('date')}"
         elif action == "work_order_status_changed" and status == HTTPStatus.OK:
             detail = f"{data.get('before')} -> {data.get('after')}"
+        elif action == "alert_status_changed" and status == HTTPStatus.OK:
+            # The alert table has no column for a reason, so a dismissal's reason is kept here.
+            detail = f"{data.get('before')} -> {data.get('after')} at {data.get('at')}" + (
+                f"; reason: {data.get('reason')}" if data.get("reason") else "")
         elif status != HTTPStatus.OK and isinstance(data, dict):
             detail = data.get("db_message") or data.get("error")
         try:
@@ -699,6 +739,18 @@ def main() -> int:
             if overlap := extension_rules.overlapping_baseline_rules(conn):
                 extension_rules.align_extension_rules(conn)
                 print(f"Switched off extension rules {overlap}: the team's baseline rule covers that sensor (T-13).")
+            if changed := extension_rules.classify_rules(conn):
+                print(f"Set the evaluation mode of {changed} (migration 007): check-in rules 'daily_average', "
+                      "absolute rules 'reading'.")
+            if (not extension_rules.has_evaluation_mode(conn)
+                    and conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'trigger' "
+                                     "AND name = 'trg_telemetry_check_alert_rules'").fetchone()
+                    and conn.execute(f"""SELECT 1 FROM alert_rule WHERE is_active = 1 AND rule_code IN
+                                         ({','.join('?' * len(extension_rules.EXTENSION_CODES))})""",
+                                     extension_rules.EXTENSION_CODES).fetchone()):
+                print("Warning: the database trigger (T-15) will also apply the check-in's 24-hour-average rules to "
+                      "single readings. Apply migration 007 to a copy: "
+                      "python UI/backend/industrial/migrate.py --db <database> --v7")
         finally:
             conn.close()
     except sqlite3.Error as e:

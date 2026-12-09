@@ -60,6 +60,12 @@ def api_overview(conn, query: dict) -> dict:
         (SELECT COUNT(*) FROM alert a JOIN scope USING (machine_id)
           WHERE a.triggered_ts <= :as_of AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS recorded_open_alerts,
         (SELECT COUNT(*) FROM alert a JOIN scope USING (machine_id)
+          WHERE a.telemetry_id IS NOT NULL
+            AND a.triggered_ts <= :as_of AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS open_immediate_alerts,
+        (SELECT COUNT(*) FROM alert a JOIN scope USING (machine_id)
+          WHERE a.telemetry_id IS NULL
+            AND a.triggered_ts <= :as_of AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS open_checkin_tasks,
+        (SELECT COUNT(*) FROM alert a JOIN scope USING (machine_id)
           WHERE a.triggered_ts <= datetime(:as_of, '-1 day') AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS alert_backlog
     """)[0]
     gap = q("""SELECT AVG(julianday(ts) - julianday(prev)) AS days, COUNT(prev) AS gaps FROM (
@@ -187,7 +193,9 @@ def api_overview(conn, query: dict) -> dict:
            "notes": {
                "mean_days_between_recorded_failures": "Average calendar gap between consecutive recorded failures "
                                                       "of the same machine. Not MTBF: the source has no operating time.",
-               "recorded_open_alerts": "Alerts stored by the daily check-in (only mornings someone opened and recorded).",
+               "recorded_open_alerts": ("Alert rows active at as_of, each counted once: open_immediate_alerts (opened by the database "
+                                        "trigger T-15 for a single inserted reading) + open_checkin_tasks (recorded by the daily check-in, "
+                                        "only mornings an administrator recorded). Not recalculated; not work orders."),
                "machines_needing_maintenance": "Derived from the original rule model at this morning's 06:00 reading.",
            }}
     from .operations import oee_summary_for_dashboard
@@ -346,7 +354,9 @@ def api_machine_list(conn, query: dict) -> dict:
           (SELECT COUNT(*) FROM error_event e WHERE e.machine_id = m.machine_id
              AND e.ts > datetime(:as_of, '-30 days') AND e.ts <= :as_of) AS errors_30d,
           (SELECT COUNT(*) FROM alert a WHERE a.machine_id = m.machine_id AND a.triggered_ts <= :as_of
-             AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS recorded_open_alerts
+             AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS recorded_open_alerts,
+          (SELECT COUNT(*) FROM alert a WHERE a.machine_id = m.machine_id AND a.triggered_ts <= :as_of
+             AND a.telemetry_id IS NOT NULL AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS open_immediate_alerts
         FROM machine m JOIN machine_type mt ON mt.source_model = m.model JOIN plant p ON p.plant_id = m.plant_id""", p)
     d = report_day(as_of)
     rf = riskmod.risk_frame(conn, d, d)["frame"] if d >= "2015-01-09" else {}

@@ -7,7 +7,7 @@ never modify the database even if a handler had a bug.
 import re
 
 from .common import as_of_from, int_arg, machine_or_404, scenario_from, BadRequest
-from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries
+from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries, alerts, alert_lifecycle
 
 
 def _risk_overview(conn, req):
@@ -54,6 +54,12 @@ def _db_overview(conn, req):
 ROUTES = [
     ("GET", r"^/api/plants/(\d+)/status$", lambda c, r: network.api_plant_status(c, r.args[0], as_of_from(r.query)), False,
      "Maintenance status colour of every machine of a plant (green / yellow / red / grey) from the alert_rule thresholds (as_of)"),
+    ("GET", r"^/api/alerts$", alerts.api_alerts, False,
+     "Recorded alerts (alert table) with rule, origin (database trigger T-15 or daily check-in), reading and baseline evidence, and a summary (as_of | all=1, plant, machine, state, origin, limit)"),
+    ("GET", r"^/api/alert-rules$", alerts.api_alert_rules, False,
+     "Every alert_rule row (T-13 seeds and the extension's rules), and which evaluator applies it: the T-15 trigger, the daily check-in or both"),
+    ("POST", r"^/api/alerts/(\d+)/status$", alert_lifecycle.api_change_status, True,
+     "Administrator: acknowledge, resolve or dismiss (with a reason) an IMMEDIATE alert opened by the database trigger; check-in tasks are refused (body status, at, reason)"),
     ("GET", r"^/api/official-queries$", official_queries.api_catalog, False,
      "The group's official queries from MachineX-schema/queries.sql: names, descriptions, parameters, SQL; plants, machines, data period"),
     ("GET", r"^/api/official-queries/run$", official_queries.api_run, False,

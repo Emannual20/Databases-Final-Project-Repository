@@ -22,6 +22,9 @@ Common query parameters: `as_of=YYYY-MM-DD` (results use data up to that morning
 | GET | `/api/machines/compare` | no | Side-by-side comparison over one window (ids, as_of, period, scenario) |
 | GET | `/api/machines/{id}/telemetry` | no | Sensor history, statistics, baseline, threshold status, per-morning `threshold_history` and events (as_of, period, from, to, resolution, retrospective) |
 | GET | `/api/machines/{id}/thresholds` | no | Sensor operating ranges and anomaly thresholds from alert_rule: baseline, 24 h average, latest reading, lower/upper boundary, deviation, status, check-in outcome, reference range, explanation (as_of) |
+| GET | `/api/alerts` | no | Recorded alerts (alert table) with rule, origin (database trigger T-15 or daily check-in), reading and baseline evidence, and a summary (as_of \| all=1, plant, machine, state, origin, limit) |
+| GET | `/api/alert-rules` | no | Every alert_rule row (T-13 seeds and the extension's rules), and which evaluator applies it: the T-15 trigger, the daily check-in or both |
+| POST | `/api/alerts/{id}/status` | yes | Administrator: acknowledge, resolve or dismiss (with a reason) an IMMEDIATE alert opened by the database trigger; check-in tasks are refused (body status, at, reason). Local proposal, see docs/ALERT-SYSTEM-COEXISTENCE-REPORT.md |
 | GET | `/api/telemetry/compare` | no | One sensor for several machines on a shared time axis (machines, metric, as_of, period) |
 | GET | `/api/machines/{id}/lifecycle` | no | Lifecycle timeline items: errors, failures, replacements, alerts, anomalies, plans, simulated stops |
 | GET | `/api/machines/{id}/risk` | no | Explainable risk score, factor contributions, trend and recommendations (as_of, days) |

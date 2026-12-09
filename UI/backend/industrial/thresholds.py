@@ -186,9 +186,11 @@ def _errors_24h(conn, machine_id: int, as_of: str) -> dict:
 
 
 def _task(conn, machine_id: int, rule_id: int, as_of: str):
-    """The recorded check-in task (alert) for this machine and rule that is open on this morning, if any."""
+    """The recorded check-in task (alert) for this machine and rule that is open on this morning, if any.
+    Only the check-in's own alerts (telemetry_id NULL): a trigger alert on a rule both systems evaluate
+    (VIB_BASELINE_30) is an immediate alert, not this task."""
     return one(conn, """SELECT alert_id, triggered_ts, status, closed_ts FROM alert
-                        WHERE machine_id = ? AND alert_rule_id = ? AND triggered_ts <= ?
+                        WHERE machine_id = ? AND alert_rule_id = ? AND triggered_ts <= ? AND telemetry_id IS NULL
                           AND (closed_ts IS NULL OR closed_ts >= ?)
                         ORDER BY triggered_ts DESC LIMIT 1""", (machine_id, rule_id, as_of, as_of))
 

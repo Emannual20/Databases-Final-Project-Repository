@@ -35,7 +35,9 @@ SCHEMA_DIR = BACKEND.parent.parent / "MachineX-schema"
 MIGRATION = SCHEMA_DIR / "migrations" / "004_industrial_extension.sql"
 MIGRATION_V5 = SCHEMA_DIR / "migrations" / "005_story_alignment.sql"
 MIGRATION_V6 = SCHEMA_DIR / "migrations" / "006_work_order_transitions.sql"
+MIGRATION_V7 = SCHEMA_DIR / "migrations" / "007_alert_evaluation_mode.sql"
 STATUS_TRIGGER = "trg_work_order_status_transitions"
+ALERT_TRIGGER = "trg_telemetry_check_alert_rules"
 ORIGINAL_TABLES = ["plant", "machine_type", "plant_machine_type", "product_series", "plant_supply", "machine",
                    "component", "technician", "technician_assignment", "alert_rule", "telemetry", "error_event",
                    "failure_event", "maintenance_event", "alert", "work_order", "quarantine"]
@@ -356,6 +358,141 @@ def migrate_v6(db: Path, log=print) -> dict:
     return report
 
 
+def _norm(sql: str) -> str:
+    return " ".join((sql or "").split())
+
+
+def team_alert_trigger(schema_dir: Path = SCHEMA_DIR) -> str:
+    """Person 5's trigger exactly as schema.sql defines it (T-15)."""
+    s = (schema_dir / "schema.sql").read_text(encoding="utf-8")
+    start = s.index(f"CREATE TRIGGER {ALERT_TRIGGER}")
+    return s[start:s.index("END;", start) + len("END")]
+
+
+def v7_parts(path: Path = MIGRATION_V7) -> tuple:
+    """(statements before the trigger, the 007 trigger, checksum) from migration 007."""
+    sql = path.read_text(encoding="utf-8")
+    body = "\n".join(line for line in sql.splitlines() if not line.lstrip().startswith("--"))
+    head, trig = body.split("CREATE TRIGGER", 1)
+    statements = [st.strip() for st in head.split(";") if st.strip()]
+    return statements, ("CREATE TRIGGER" + trig).strip().rstrip(";").strip(), hashlib.sha256(sql.encode()).hexdigest()
+
+
+def has_evaluation_mode(conn) -> bool:
+    return any(r[1] == "evaluation_mode" for r in conn.execute("PRAGMA table_info(alert_rule)"))
+
+
+def install_evaluation_modes(conn) -> dict:
+    """Apply 007 on an open connection, inside the caller's transaction: add
+    alert_rule.evaluation_mode, classify the rules, and replace the T-15
+    trigger with the 007 version only where schema.sql's version is installed."""
+    statements, new_trigger, _ = v7_parts()
+    # The SQL file lists the check-in's codes by hand; they must be predictive.DEFAULT_RULES.
+    listed = {c.strip(" ()'\n") for c in statements[2].split(" IN ", 1)[1].split(",")}
+    if listed != set(rules.EXTENSION_CODES):
+        raise RuntimeError("007 lists other check-in rule codes than predictive.DEFAULT_RULES")
+    if has_evaluation_mode(conn):
+        raise RuntimeError("alert_rule.evaluation_mode already exists")
+    for st in statements:
+        conn.execute(st)
+    existing = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+                            (ALERT_TRIGGER,)).fetchone()
+    if existing is None:
+        trigger = "not installed in this database (left absent)"
+    elif _norm(existing[0]) == _norm(team_alert_trigger()):
+        conn.execute(f"DROP TRIGGER {ALERT_TRIGGER}")
+        conn.execute(new_trigger)
+        trigger = "replaced: schema.sql version + the 007 evaluation_mode filter"
+    else:
+        raise RuntimeError(f"{ALERT_TRIGGER} differs from schema.sql; refusing to replace it")
+    modes = {r[0]: r[1] for r in conn.execute("SELECT rule_code, evaluation_mode FROM alert_rule ORDER BY alert_rule_id")}
+    return {"trigger": trigger, "modes": modes}
+
+
+def remove_evaluation_modes(conn) -> dict:
+    """Undo 007 on an open connection: schema.sql's trigger back (only if the 007 one is installed), column dropped."""
+    _, new_trigger, _ = v7_parts()
+    existing = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+                            (ALERT_TRIGGER,)).fetchone()
+    if existing is None:
+        trigger = "not installed (left absent)"
+    elif _norm(existing[0]) == _norm(new_trigger):
+        conn.execute(f"DROP TRIGGER {ALERT_TRIGGER}")
+        conn.execute(team_alert_trigger())
+        trigger = "restored: schema.sql version"
+    else:
+        raise RuntimeError(f"{ALERT_TRIGGER} is not the 007 version; refusing to replace it")
+    conn.execute("ALTER TABLE alert_rule DROP COLUMN evaluation_mode")
+    return {"trigger": trigger}
+
+
+def _alert_rule_original(conn) -> dict:
+    """Fingerprint of alert_rule's ORIGINAL columns (007 adds one column and may change nothing else)."""
+    h = hashlib.sha256()
+    n = 0
+    for r in conn.execute("SELECT alert_rule_id, rule_code, description, rule_type, metric, operator, threshold, "
+                          "severity, is_active FROM alert_rule ORDER BY alert_rule_id"):
+        h.update(repr(tuple(r)).encode())
+        n += 1
+    return {"rows": n, "sha256": h.hexdigest()}
+
+
+def migrate_v7(db: Path, log=print, rollback=False) -> dict:
+    """v6 -> v7 (or back): alert_rule.evaluation_mode and the T-15 trigger that respects it.
+
+    Every table except schema_migration is fingerprinted before and after;
+    alert_rule is compared on its original columns. integrity_check and
+    foreign_key_check must pass. Make a copy first: this changes the file.
+    """
+    conn = sqlite3.connect(db, timeout=30, isolation_level=None)
+    report = {"database": str(db), "started_at": datetime.now().isoformat(timespec="seconds"),
+              "direction": "rollback 7 -> 6" if rollback else "6 -> 7"}
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if not rollback and version >= 7:
+        log(f"already at schema v{version}; nothing to migrate")
+        conn.close()
+        return {**report, "skipped": True}
+    if (version != 6 and not rollback) or (rollback and version != 7):
+        conn.close()
+        raise SystemExit(f"expected schema v{7 if rollback else 6}, found v{version}")
+    tables = [r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    before = {tb: fingerprint(conn, tb) for tb in tables if tb not in ("alert_rule", "schema_migration")}
+    rules_before = _alert_rule_original(conn)
+    _, _, checksum = v7_parts()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if rollback:
+            report.update(remove_evaluation_modes(conn))
+            conn.execute("DELETE FROM schema_migration WHERE version = 7")
+            conn.execute("PRAGMA user_version = 6")
+        else:
+            report.update(install_evaluation_modes(conn))
+            conn.execute("INSERT INTO schema_migration (version, name, checksum, applied_at) VALUES (7, ?, ?, ?)",
+                         ("007_alert_evaluation_mode", checksum, f"{datetime.now():%Y-%m-%d %H:%M:%S}"))
+            conn.execute("PRAGMA user_version = 7")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        conn.close()
+        raise
+    after = {tb: fingerprint(conn, tb) for tb in before}
+    report["tables_changed"] = [tb for tb in before if before[tb] != after[tb]]
+    report["alert_rule_original_columns_unchanged"] = _alert_rule_original(conn) == rules_before
+    report["integrity_check"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    report["foreign_key_violations"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    report["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    if report["tables_changed"] or not report["alert_rule_original_columns_unchanged"]:
+        raise SystemExit(f"TABLES CHANGED: {report['tables_changed']}")
+    if report["integrity_check"] != "ok" or report["foreign_key_violations"]:
+        raise SystemExit(f"integrity problem: {report['integrity_check']}, fk={report['foreign_key_violations']}")
+    log(f"schema v{report['user_version']}: {ALERT_TRIGGER} {report['trigger']}; "
+        + ("" if rollback else f"evaluation modes {report['modes']}; ")
+        + "other tables unchanged; integrity_check ok")
+    return report
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--db", type=Path, required=True, help="development database to migrate")
@@ -367,7 +504,18 @@ def main(argv=None) -> int:
     ap.add_argument("--v5", action="store_true", help="also migrate v4 -> v5 (approved names, corrected generator)")
     ap.add_argument("--v6", action="store_true",
                     help="ONLY migrate v5 -> v6 (Person 5's work-order status trigger); nothing else runs")
+    ap.add_argument("--v7", action="store_true",
+                    help="ONLY migrate v6 -> v7 (alert_rule.evaluation_mode, T-15 trigger respects it); nothing else runs")
+    ap.add_argument("--v7-rollback", action="store_true", help="ONLY undo v7 (back to v6)")
     a = ap.parse_args(argv)
+    if a.v7 or a.v7_rollback:
+        for p in a.protect:
+            if p.resolve() == a.db.resolve():
+                raise SystemExit("refusing: --db is a protected database")
+        rep = migrate_v7(a.db, rollback=a.v7_rollback)
+        if a.report:
+            a.report.write_text(json.dumps(rep, indent=2, default=str), encoding="utf-8")
+        return 0
     if a.v6:
         for p in a.protect:
             if p.resolve() == a.db.resolve():
