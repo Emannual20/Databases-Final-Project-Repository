@@ -36,8 +36,4 @@ In practice, MachineX is about using time and resources where they are really ne
 
 ## Why it matters to us
 
-The course asks that the problem matters to at least one of us, who can explain why. Each of us adds one sentence in our own words before the fair.
-
-- Rayan: [CHECK, write in your own words] Working in project coordination at a manufacturing company, I see every week that a delay in one place quickly affects the plans of everyone else, and this is exactly the kind of chain MachineX tries to stop early.
-- _(name)_: _(why this matters to me)_
-- _(name)_: _(why this matters to me)_
+None of us works in a maintenance department, so this is not about one company we know from the inside. It is about a problem we see in many places: effort goes where the plan says, not where it is really needed. MachineX makes this concrete. Rather than checking every machine on a fixed day, the technician starts where the data shows a real problem, which turns a routine into a more efficient process and puts time and attention on the right spot. For us, this shows that a database is not only a place to store numbers, but also a tool to organize work better.
