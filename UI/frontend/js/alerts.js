@@ -10,8 +10,10 @@
 import { getJSON, postJSON, url } from "./api.js";
 import { esc, chip, dataTable, empty, errorBlock, loadingBlock, machineLink, fmtN } from "./components.js";
 
-export const ORIGIN_LABEL = { reading: "Immediate · database trigger", checkin: "Predictive · daily check-in" };
+export const ORIGIN_LABEL = { reading: "Immediate telemetry alert", checkin: "Historical predictive alert" };
+export const SOURCE_TEXT = { reading: "telemetry trigger (each new reading)", checkin: "historical analysis (24 h average vs 7-day baseline, 06:00)" };
 const ORIGIN_CLS = { reading: "info", checkin: "none" };
+const RULE_CODES = ["VIB_HIGH_ABS", "VOLT_HIGH_ABS", "PRESSURE_LOW_ABS", "VIB_BASELINE_30", "VOLT_DRIFT", "ROTATE_DROP", "PRESSURE_DRIFT"];
 const SEVERITY_CLS = { critical: "high", warning: "moderate", info: "info" };
 const STATUS_CLS = { open: "elevated", acknowledged: "moderate", resolved: "low", dismissed: "low" };
 const OP = { ">": ">", ">=": "≥", "<": "<", "<=": "≤" };
@@ -79,8 +81,12 @@ function lifecycleHTML(a, day) {
 
 function evidenceHTML(a, day) {
   const parts = [];
-  parts.push(`<p><strong>${a.origin === "reading" ? "Immediate condition monitoring" : "Predictive maintenance"}.</strong>
+  parts.push(`<p><strong>${esc(ORIGIN_LABEL[a.origin])}</strong> · source: ${esc(SOURCE_TEXT[a.origin])}.
     Managed by: ${esc(a.managed_by || "")}</p>`);
+  if (a.companion) parts.push(`<p class="notice info"><strong>The same rule is also active in the other system:</strong>
+    alert #${a.companion.alert_id} (${esc(ORIGIN_LABEL[a.companion.origin])}, ${esc(a.companion.status)}). These are two independent
+    findings of two detection methods, not a duplicate. They may describe one physical condition, so one inspection or work order
+    may cover both; each alert keeps its own status and is closed by its own system.</p>`);
   parts.push(`<p><strong>Rule ${esc(a.rule.rule_code)}</strong> (${esc(a.rule.rule_type)}, ${a.rule.owner === "team" ? "team rule, seed.sql" : "extension rule"}${a.rule.is_active ? "" : ", now inactive"}): ${esc(a.rule.description)}</p>`);
   parts.push(`<p>${esc(a.message)}</p>`);
   if (a.after_history) parts.push(`<p class="hint"><strong>Raised after the end of the historical dataset</strong> (2016-01-01 06:00):
@@ -122,7 +128,7 @@ export function alertRowsHTML(alerts, { showMachine = true, day = null } = {}) {
     <td class="num">${marginText(a)}</td>
     <td>${chip(a.rule.severity, SEVERITY_CLS[a.rule.severity] || "none")}</td>
     <td>${statusCell(a)}</td>
-    <td>${chip(ORIGIN_LABEL[a.origin], ORIGIN_CLS[a.origin])}</td>
+    <td>${chip(ORIGIN_LABEL[a.origin], ORIGIN_CLS[a.origin])}${a.companion ? `<br><small class="hint">also #${a.companion.alert_id}, ${esc(ORIGIN_LABEL[a.companion.origin].toLowerCase())}</small>` : ""}</td>
   </tr>
   <tr class="evidence-row" id="ev-${a.alert_id}" hidden><td colspan="${cols}"><div class="alert-evidence">${evidenceHTML(a, day)}</div></td></tr>`);
 }
@@ -130,7 +136,7 @@ export function alertRowsHTML(alerts, { showMachine = true, day = null } = {}) {
 export function alertTableHTML(alerts, opts = {}) {
   const headers = ["ID", "Raised (data time)", ...(opts.showMachine === false ? [] : ["Machine", "Factory"]),
     "Sensor", "Rule", "Condition", { label: "Observed", num: true }, { label: "Beyond threshold", num: true },
-    "Severity", "Status", "System"];
+    "Severity", "Status", "Source"];
   return `<div class="table-scroll">${dataTable(headers, alertRowsHTML(alerts, opts), { cls: "alerts-table" })}</div>`;
 }
 
@@ -156,7 +162,11 @@ function summaryHTML(d, scope) {
       ${chip(`${s.recorded} recorded${d.all_dates ? "" : " up to this date"}`, "none")}
       ${s.raised_last_7_days != null ? chip(`${s.raised_last_7_days} raised in the 7 days before`, "none") : ""}
     </div>
-    <p class="hint">Active by origin: ${by(s.active_by_origin)}.
+    ${(s.active_same_rule_both_sources || []).length ? `<p class="notice info"><strong>Same machine and rule active in both systems:</strong>
+      ${s.active_same_rule_both_sources.map((x) => `<a href="#/machine/${x.machine_id}">machine ${x.machine_id}</a> <code>${esc(x.rule_code)}</code>
+      (alerts ${x.alert_ids.map((i) => `#${i}`).join(", ")})`).join("; ")}. Two independent findings, one per source
+      (the database allows one active alert per machine, rule and source); they may describe one physical condition.</p>` : ""}
+    <p class="hint">Active by source: ${by(s.active_by_origin)}.
       ${Object.keys(s.active_by_severity).length ? `By severity: ${Object.entries(s.active_by_severity).map(([k, n]) => `${esc(k)} ${n}`).join(" · ")}.` : ""}
       ${d.raised_after_as_of ? ` ${d.raised_after_as_of} alert(s) were raised after this date and are not shown; tick “All dates” to include them.` : ""}</p>`;
 }
@@ -181,15 +191,17 @@ export function bindLifecycle(root, onChanged) {
   });
 }
 
-// The register: filters (state, origin, all dates) + summary + table. Writes only through bindLifecycle.
+// The register: filters (status, source, rule, machine, all dates) + summary + table. The factory filter is the
+// page's own. Writes only through bindLifecycle.
 export async function loadAlertRegister(el, { day, plant = null, machine = null, signal, scope = "fleet" }) {
-  const state = { state: scope === "machine" ? "all" : "active", origin: "all", all: false };
+  const state = { state: scope === "machine" ? "all" : "active", origin: "all", all: false, rule: "", machine: "" };
   const draw = async () => {
     el.querySelector(".alert-body").innerHTML = loadingBlock(140);
     let d;
     try {
-      d = await getJSON(url("/api/alerts", { as_of: state.all ? null : day, all: state.all ? 1 : null, plant, machine,
-                                             state: state.state, origin: state.origin }), { signal });
+      d = await getJSON(url("/api/alerts", { as_of: state.all ? null : day, all: state.all ? 1 : null, plant,
+                                             machine: machine ?? (/^\d{1,6}$/.test(state.machine) ? state.machine : null),
+                                             state: state.state, origin: state.origin, rule: state.rule || null }), { signal });
     } catch (e) { if (!signal?.aborted) el.querySelector(".alert-body").innerHTML = errorBlock(e); return; }
     if (signal?.aborted) return;
     const what = state.state === "active" ? "active" : state.state === "closed" ? "closed" : "recorded";
@@ -201,8 +213,12 @@ export async function loadAlertRegister(el, { day, plant = null, machine = null,
   };
   el.innerHTML = `
     <div class="panel-tools alert-filters" style="margin-bottom:8px;flex-wrap:wrap">
-      <label>Show <select data-f="state"><option value="active">active</option><option value="closed">closed</option><option value="all">all</option></select></label>
-      <label>Recorded by <select data-f="origin"><option value="all">both</option><option value="reading">immediate (database trigger)</option><option value="checkin">predictive (daily check-in)</option></select></label>
+      <label>Status <select data-f="state"><option value="active">active (open or acknowledged)</option><option value="open">open</option>
+        <option value="acknowledged">acknowledged</option><option value="closed">closed</option><option value="resolved">resolved</option>
+        <option value="dismissed">dismissed</option><option value="all">all</option></select></label>
+      <label>Source <select data-f="origin"><option value="all">all sources</option><option value="reading">immediate telemetry alerts</option><option value="checkin">historical predictive alerts</option></select></label>
+      <label>Rule <select data-f="rule"><option value="">all rules</option>${RULE_CODES.map((c) => `<option>${c}</option>`).join("")}</select></label>
+      ${scope === "machine" ? "" : `<label>Machine # <input data-f="machine" inputmode="numeric" size="5" maxlength="6" placeholder="any"></label>`}
       <label class="toggle"><input type="checkbox" data-f="all"> All dates (also readings inserted after the historical data)</label>
     </div>
     <div class="alert-body"></div>`;

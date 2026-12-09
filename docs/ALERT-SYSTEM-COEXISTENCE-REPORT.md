@@ -6,6 +6,11 @@ Nothing has been committed, pushed, merged or deployed.
 
 Prepared by Person 7 (interface owner, Pod C lead).
 
+> **Follow-up:** the shared-rule limitation ("held" findings, sections 9, 19 and decision 2) is addressed by option (C),
+> source-aware duplicate prevention, in [SOURCE-AWARE-ALERT-INTEGRATION-REPORT.md](SOURCE-AWARE-ALERT-INTEGRATION-REPORT.md)
+> (migration 008, local proposal). The statement in section 25 that no commit was made describes the state when this report was
+> written; the work is now in two local commits (not pushed).
+
 ---
 
 ## 1. Summary

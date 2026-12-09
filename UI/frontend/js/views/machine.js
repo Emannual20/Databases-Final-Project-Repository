@@ -52,7 +52,9 @@ export async function render(root, { params, signal }) {
         <p class="hint" style="margin:0 12px 8px">Two separate assessments of this machine. The operating ranges above are the
           <strong>historical trend</strong> (24-hour average vs 7-day baseline, the daily check-in). An <strong>immediate alert</strong> below means
           one single reading breached a rule. Both can be true at once: a normal 24-hour average does not mean an abnormal reading
-          never happened, and a drifting average needs no single extreme reading.</p>
+          never happened, and a drifting average needs no single extreme reading. The register shows both kinds:
+          <strong>immediate telemetry alerts</strong> and <strong>historical predictive alerts</strong>. For the same rule there can be one of
+          each: two detection methods, possibly one physical problem, each with its own status.</p>
         <div class="panel-body"></div></section>
       <div id="mt-detail">${loadingBlock(200)}</div>`;
     const thr = loadThresholds(host.querySelector("#mt-thr"), id, getCtx().day, { signal });

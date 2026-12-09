@@ -68,8 +68,8 @@ def ts(t: datetime) -> str:
     return t.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def base_db(path: Path, with_007=True, v6_meta=False) -> None:
-    """schema.sql + seed.sql + the extension's rules (+ 007). Five machines, no telemetry yet."""
+def base_db(path: Path, with_007=True, v6_meta=False, with_008=False) -> None:
+    """schema.sql + seed.sql + the extension's rules (+ 007, + 008). Five machines, no telemetry yet."""
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -85,6 +85,9 @@ def base_db(path: Path, with_007=True, v6_meta=False) -> None:
     if with_007:
         with conn:
             migrate.install_evaluation_modes(conn)
+    if with_008:
+        with conn:
+            migrate.install_source_aware_index(conn)
     conn.commit()
     conn.close()
 
@@ -115,11 +118,12 @@ def load_scenarios(path: Path) -> None:
 
 class Base(unittest.TestCase):
     with_007 = True
+    with_008 = False
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.db = Path(self.tmp.name) / "coexist.db"
-        base_db(self.db, self.with_007)
+        base_db(self.db, self.with_007, with_008=self.with_008)
         load_scenarios(self.db)
         self.conn = self.connect()
 

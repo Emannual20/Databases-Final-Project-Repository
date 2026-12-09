@@ -273,20 +273,23 @@ def api_report_preview(conn, req):
     day = day_from(req.query.get("date"))
     ts = predictive.as_of(day)
     findings = predictive.detect(conn, day)
+    per_source = predictive.alerts_unique_per_source(conn)
     new, held = [], []
     for f in findings:
         rid = f["rule"]["alert_rule_id"]
         item = {"machine_id": f["machine_id"], "rule": f["rule"]["rule_code"],
                 "change_pct": f["change_pct"], "message": f["message"]}
         # Same ownership rules as predictive.generate: only the check-in's own alerts (telemetry_id NULL)
-        # make a finding "already known"; an active trigger alert on the same machine and rule holds it.
+        # make a finding "already known". Without migration 008 an active trigger alert on the same
+        # machine and rule holds it; with 008 (one active alert per source) it is recorded as new.
         if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NULL
                            AND (status IN ('open', 'acknowledged') OR triggered_ts = ?)""",
                         (f["machine_id"], rid, ts)).fetchone() is not None:
             continue
         if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NOT NULL
                            AND status IN ('open', 'acknowledged')""", (f["machine_id"], rid)).fetchone() is not None:
-            held.append(item)
+            item["immediate_alert_same_rule"] = True
+            (new if per_source else held).append(item)
         else:
             new.append(item)
     stale = conn.execute("""SELECT COUNT(*) FROM alert WHERE status IN ('open', 'acknowledged')
@@ -295,6 +298,7 @@ def api_report_preview(conn, req):
                                 AND triggered_ts <= ? AND telemetry_id IS NOT NULL""", (ts,)).fetchone()[0]
     return {"date": day.isoformat(), "as_of": ts, "findings": len(findings), "new_tasks": new,
             "held_by_immediate_alert": held,
+            "alerts_unique_per_source": per_source,
             "older_open_tasks_to_recheck": stale,
             "immediate_alerts_active_not_managed_here": immediate,
             "note": "Preview only. Nothing has been written. Record tasks manages only the check-in's own tasks; "

@@ -36,8 +36,12 @@ MIGRATION = SCHEMA_DIR / "migrations" / "004_industrial_extension.sql"
 MIGRATION_V5 = SCHEMA_DIR / "migrations" / "005_story_alignment.sql"
 MIGRATION_V6 = SCHEMA_DIR / "migrations" / "006_work_order_transitions.sql"
 MIGRATION_V7 = SCHEMA_DIR / "migrations" / "007_alert_evaluation_mode.sql"
+MIGRATION_V8 = SCHEMA_DIR / "migrations" / "008_alert_source_aware_uniqueness.sql"
 STATUS_TRIGGER = "trg_work_order_status_transitions"
 ALERT_TRIGGER = "trg_telemetry_check_alert_rules"
+TEAM_ALERT_INDEX = "ux_alert_one_active_per_rule"
+SOURCE_ALERT_INDEX = "ux_alert_one_active_per_rule_source"
+SOURCE_GUARD_TRIGGER = "trg_alert_source_is_permanent"
 ORIGINAL_TABLES = ["plant", "machine_type", "plant_machine_type", "product_series", "plant_supply", "machine",
                    "component", "technician", "technician_assignment", "alert_rule", "telemetry", "error_event",
                    "failure_event", "maintenance_event", "alert", "work_order", "quarantine"]
@@ -493,6 +497,138 @@ def migrate_v7(db: Path, log=print, rollback=False) -> dict:
     return report
 
 
+# ---------------------------------------------------------------------
+# v8: source-aware duplicate prevention (migration 008, local proposal)
+# ---------------------------------------------------------------------
+
+def team_alert_index(schema_dir: Path = SCHEMA_DIR) -> str:
+    """ux_alert_one_active_per_rule exactly as schema.sql defines it (T-15, Person 5)."""
+    s = (schema_dir / "schema.sql").read_text(encoding="utf-8")
+    start = s.index(f"CREATE UNIQUE INDEX {TEAM_ALERT_INDEX}")
+    return s[start:s.index(";", start)]
+
+
+def v8_parts(path: Path = MIGRATION_V8) -> tuple:
+    """(DROP/CREATE INDEX statements, the guard trigger, checksum) from migration 008."""
+    sql = path.read_text(encoding="utf-8")
+    body = "\n".join(line for line in sql.splitlines() if not line.lstrip().startswith("--"))
+    head, trig = body.split("CREATE TRIGGER", 1)
+    statements = [st.strip() for st in head.split(";") if st.strip()]
+    return statements, ("CREATE TRIGGER" + trig).strip().rstrip(";").strip(), hashlib.sha256(sql.encode()).hexdigest()
+
+
+def has_source_aware_index(conn) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?",
+                        (SOURCE_ALERT_INDEX,)).fetchone() is not None
+
+
+def _sql_of(conn, kind: str, name: str):
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = ? AND name = ?", (kind, name)).fetchone()
+    return row[0] if row else None
+
+
+def install_source_aware_index(conn) -> dict:
+    """Apply 008 inside the caller's transaction. Only where schema.sql's index is installed unchanged."""
+    statements, guard, _ = v8_parts()
+    if has_source_aware_index(conn):
+        raise RuntimeError(f"{SOURCE_ALERT_INDEX} already exists")
+    existing = _sql_of(conn, "index", TEAM_ALERT_INDEX)
+    if existing is None or _norm(existing) != _norm(team_alert_index()):
+        raise RuntimeError(f"{TEAM_ALERT_INDEX} is missing or differs from schema.sql; refusing to replace it")
+    for st in statements:
+        conn.execute(st)
+    conn.execute(guard)
+    return {"index": f"{TEAM_ALERT_INDEX} replaced by {SOURCE_ALERT_INDEX}", "guard_trigger": SOURCE_GUARD_TRIGGER}
+
+
+def source_conflicts(conn) -> list:
+    """(machine_id, rule_code, alert ids) where both sources hold an active alert: the original index cannot hold them."""
+    return [(r[0], r[1], r[2]) for r in conn.execute("""
+        SELECT a.machine_id, r.rule_code, group_concat(a.alert_id, ', ')
+        FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id
+        WHERE a.status IN ('open', 'acknowledged')
+        GROUP BY a.machine_id, a.alert_rule_id HAVING COUNT(*) > 1
+        ORDER BY a.machine_id, r.rule_code""")]
+
+
+ROLLBACK_V8_HELP = (
+    "Rollback to v7 needs at most one active alert per machine and rule. For each pair listed, keep the alert "
+    "the group wants and close the other through its own owner: an immediate alert with POST "
+    "/api/alerts/<id>/status (resolve, or dismiss with a reason), a check-in task with Record tasks or the "
+    "technician's tick. Nothing is deleted automatically. Then run --v8-rollback again.")
+
+
+def remove_source_aware_index(conn) -> dict:
+    """Undo 008 inside the caller's transaction: the original index back byte for byte, the guard removed."""
+    conflicts = source_conflicts(conn)
+    if conflicts:
+        listed = "; ".join(f"machine {m} {code}: alerts {ids}" for m, code, ids in conflicts)
+        raise RuntimeError(f"cannot roll back: {len(conflicts)} machine/rule pair(s) have two active alerts "
+                           f"({listed}). {ROLLBACK_V8_HELP}")
+    statements, guard, _ = v8_parts()
+    if _norm(_sql_of(conn, "index", SOURCE_ALERT_INDEX)) != _norm(statements[1]):
+        raise RuntimeError(f"{SOURCE_ALERT_INDEX} is not the 008 version; refusing to replace it")
+    conn.execute(f"DROP TRIGGER IF EXISTS {SOURCE_GUARD_TRIGGER}")
+    conn.execute(f"DROP INDEX {SOURCE_ALERT_INDEX}")
+    conn.execute(team_alert_index())
+    return {"index": f"{SOURCE_ALERT_INDEX} replaced by schema.sql's {TEAM_ALERT_INDEX}"}
+
+
+def migrate_v8(db: Path, log=print, rollback=False, _fail_after_install=False) -> dict:
+    """v7 -> v8 (or back): one active alert per machine, rule and SOURCE.
+
+    Every table except schema_migration is fingerprinted before and after
+    (no row may change); integrity_check and foreign_key_check must pass.
+    Make a copy first: this changes the file. _fail_after_install is for the
+    failure-recovery test only (raises inside the transaction).
+    """
+    conn = sqlite3.connect(db, timeout=30, isolation_level=None)
+    report = {"database": str(db), "started_at": datetime.now().isoformat(timespec="seconds"),
+              "direction": "rollback 8 -> 7" if rollback else "7 -> 8"}
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if not rollback and version >= 8:
+        log(f"already at schema v{version}; nothing to migrate")
+        conn.close()
+        return {**report, "skipped": True}
+    if (version != 7 and not rollback) or (rollback and version != 8):
+        conn.close()
+        raise SystemExit(f"expected schema v{8 if rollback else 7}, found v{version}")
+    tables = [r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    before = {tb: fingerprint(conn, tb) for tb in tables if tb != "schema_migration"}
+    _, _, checksum = v8_parts()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if rollback:
+            report.update(remove_source_aware_index(conn))
+            conn.execute("DELETE FROM schema_migration WHERE version = 8")
+            conn.execute("PRAGMA user_version = 7")
+        else:
+            report.update(install_source_aware_index(conn))
+            conn.execute("INSERT INTO schema_migration (version, name, checksum, applied_at) VALUES (8, ?, ?, ?)",
+                         ("008_alert_source_aware_uniqueness", checksum, f"{datetime.now():%Y-%m-%d %H:%M:%S}"))
+            if _fail_after_install:
+                raise RuntimeError("simulated failure after installing 008")
+            conn.execute("PRAGMA user_version = 8")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        conn.close()
+        raise
+    after = {tb: fingerprint(conn, tb) for tb in before}
+    report["tables_changed"] = [tb for tb in before if before[tb] != after[tb]]
+    report["integrity_check"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    report["foreign_key_violations"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    report["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    if report["tables_changed"]:
+        raise SystemExit(f"TABLES CHANGED: {report['tables_changed']}")
+    if report["integrity_check"] != "ok" or report["foreign_key_violations"]:
+        raise SystemExit(f"integrity problem: {report['integrity_check']}, fk={report['foreign_key_violations']}")
+    log(f"schema v{report['user_version']}: {report['index']}; no row changed; integrity_check ok")
+    return report
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--db", type=Path, required=True, help="development database to migrate")
@@ -507,7 +643,21 @@ def main(argv=None) -> int:
     ap.add_argument("--v7", action="store_true",
                     help="ONLY migrate v6 -> v7 (alert_rule.evaluation_mode, T-15 trigger respects it); nothing else runs")
     ap.add_argument("--v7-rollback", action="store_true", help="ONLY undo v7 (back to v6)")
+    ap.add_argument("--v8", action="store_true",
+                    help="ONLY migrate v7 -> v8 (one active alert per machine, rule and source); nothing else runs")
+    ap.add_argument("--v8-rollback", action="store_true", help="ONLY undo v8 (back to v7)")
     a = ap.parse_args(argv)
+    if a.v8 or a.v8_rollback:
+        for p in a.protect:
+            if p.resolve() == a.db.resolve():
+                raise SystemExit("refusing: --db is a protected database")
+        try:
+            rep = migrate_v8(a.db, rollback=a.v8_rollback)
+        except RuntimeError as e:
+            raise SystemExit(str(e))
+        if a.report:
+            a.report.write_text(json.dumps(rep, indent=2, default=str), encoding="utf-8")
+        return 0
     if a.v7 or a.v7_rollback:
         for p in a.protect:
             if p.resolve() == a.db.resolve():

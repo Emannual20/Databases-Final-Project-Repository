@@ -56,8 +56,13 @@ export function machineDetailHTML(d) {
     <h3>Alerts &amp; work orders</h3>
     ${table(["", "Total", "Active / open"], [
       ["Alerts", d.alerts.total, d.alerts.active],
+      ...(d.alerts.active_immediate != null ? [
+        ["· immediate telemetry alerts (active)", "", d.alerts.active_immediate],
+        ["· historical predictive alerts (active)", "", d.alerts.active_checkin]] : []),
       ["Work orders", d.work_orders.total, d.work_orders.open],
     ])}
+    ${d.alerts.active ? `<p class="hint">One machine, ${d.alerts.active} active alert record${d.alerts.active === 1 ? "" : "s"}: the two systems may each record
+      one for the same rule. <a href="#/machine/${d.machine.machine_id}">See them in the machine's alert register →</a></p>` : ""}
     <p class="hint"><a href="#/work-orders">All work orders →</a> · a recommendation never creates a work order by itself.</p>
 
     <h3>Most recent events</h3>

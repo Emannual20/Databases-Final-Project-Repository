@@ -20,21 +20,28 @@ export function recordReport(day) {
   return postJSON("/api/daily-report/generate", { date: day });
 }
 
-// Findings the check-in cannot record because an immediate alert of the database trigger already holds the
-// same machine and rule (only possible for a rule both systems evaluate, e.g. VIB_BASELINE_30), and the
-// immediate alerts Record tasks leaves alone. Both come from the read-only preview.
+// The immediate alerts Record tasks leaves alone, and new findings on a rule the database trigger also
+// evaluates (VIB_BASELINE_30). With migration 008 (one active alert per machine, rule and source) such a
+// finding is recorded as the check-in's own alert next to the trigger's; without 008 the database allows
+// only one, so the finding is "held" and shown here. All from the read-only preview.
 function coexistenceHTML(preview) {
   const held = preview.held_by_immediate_alert || [];
   const imm = preview.immediate_alerts_active_not_managed_here || 0;
-  if (!held.length && !imm) return "";
+  const both = preview.alerts_unique_per_source ? (preview.new_tasks || []).filter((t) => t.immediate_alert_same_rule) : [];
+  if (!held.length && !imm && !both.length) return "";
+  const bothList = both.map((h) => `<a href="#/machine/${h.machine_id}">machine ${h.machine_id}</a> ${esc(h.rule)} ${
+    h.change_pct > 0 ? "+" : ""}${h.change_pct} %`).join(", ");
   const heldList = held.map((h) => `<a href="#/machine/${h.machine_id}">machine ${h.machine_id}</a> ${esc(h.rule)} ${
     h.change_pct > 0 ? "+" : ""}${h.change_pct} %`).join(", ");
   return `<div class="record-bar coexist hint">${imm ? `<span>${chip_(imm)} immediate alert${imm === 1 ? "" : "s"} from the database trigger
       ${imm === 1 ? "is" : "are"} active. Record tasks does not close or adopt them; an administrator manages them in
       <a href="#/predictive">Recorded alerts</a>.</span>` : ""}
+    ${both.length ? `<span><strong>${both.length} new finding${both.length === 1 ? "" : "s"} on a rule the trigger also evaluates</strong>
+      (${bothList}): the trigger already has an active alert there. Record tasks records the check-in's own alert
+      beside it (one active alert per machine, rule and source); each is managed by its own system.</span>` : ""}
     ${held.length ? `<span><strong>${held.length} finding${held.length === 1 ? "" : "s"} held by an immediate alert</strong> on the same rule
       (${heldList}): the database allows one active alert per machine and rule, so the check-in shows the finding here
-      instead of recording a second alert. Pending group decision (shared rule).</span>` : ""}</div>`;
+      instead of recording a second alert. Migration 008 (local proposal) lets each system keep one active alert for the rule.</span>` : ""}</div>`;
 }
 const chip_ = (n) => `<span class="chip info">${n}</span>`;
 

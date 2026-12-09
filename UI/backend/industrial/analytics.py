@@ -65,6 +65,8 @@ def api_overview(conn, query: dict) -> dict:
         (SELECT COUNT(*) FROM alert a JOIN scope USING (machine_id)
           WHERE a.telemetry_id IS NULL
             AND a.triggered_ts <= :as_of AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS open_checkin_tasks,
+        (SELECT COUNT(DISTINCT a.machine_id) FROM alert a JOIN scope USING (machine_id)
+          WHERE a.triggered_ts <= :as_of AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS machines_with_open_alerts,
         (SELECT COUNT(*) FROM alert a JOIN scope USING (machine_id)
           WHERE a.triggered_ts <= datetime(:as_of, '-1 day') AND (a.closed_ts IS NULL OR a.closed_ts > :as_of)) AS alert_backlog
     """)[0]
@@ -195,7 +197,9 @@ def api_overview(conn, query: dict) -> dict:
                                                       "of the same machine. Not MTBF: the source has no operating time.",
                "recorded_open_alerts": ("Alert rows active at as_of, each counted once: open_immediate_alerts (opened by the database "
                                         "trigger T-15 for a single inserted reading) + open_checkin_tasks (recorded by the daily check-in, "
-                                        "only mornings an administrator recorded). Not recalculated; not work orders."),
+                                        "only mornings an administrator recorded). Not recalculated; not work orders. "
+                                        "machines_with_open_alerts counts each machine once, however many alerts it has "
+                                        "(two systems may record two alerts for one physical condition)."),
                "machines_needing_maintenance": "Derived from the original rule model at this morning's 06:00 reading.",
            }}
     from .operations import oee_summary_for_dashboard

@@ -169,6 +169,14 @@ def checkin_rule_filter(conn) -> str:
     return ""
 
 
+def alerts_unique_per_source(conn) -> bool:
+    """Migration 008 (local proposal): the database allows one active alert per
+    machine, rule AND source (ux_alert_one_active_per_rule_source). Then an
+    active trigger alert no longer stops the check-in recording its own."""
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' "
+                        "AND name = 'ux_alert_one_active_per_rule_source'").fetchone() is not None
+
+
 def detect(conn, day: Date) -> list:
     """Every (machine, rule) breach on this morning, with its evidence."""
     ts = as_of(day)
@@ -226,12 +234,14 @@ def generate(conn, day: Date) -> dict:
     Ownership (coexistence with the T-15 trigger): the check-in manages only
     its own alerts, the ones with telemetry_id IS NULL. An alert the trigger
     opened (telemetry_id = the reading) is never closed, adopted or counted
-    here. If such an alert already holds the same machine and rule (possible
-    only for a rule both evaluate, VIB_BASELINE_30), ux_alert_one_active_per_rule
-    allows no second active alert: the finding is counted as
-    held_by_immediate_alert and nothing is written for it."""
+    here. With migration 008 the database keeps one active alert per machine,
+    rule and source, so the check-in records its own alert even when the
+    trigger already has one for the same rule (VIB_BASELINE_30). On a database
+    without 008, ux_alert_one_active_per_rule allows no second active alert:
+    such a finding is counted as held_by_immediate_alert and not written."""
     ts = as_of(day)
     created = carried = fixed = normal = held = 0
+    per_source = alerts_unique_per_source(conn)
     findings = detect(conn, day)
     firing = {(f["machine_id"], f["rule"]["alert_rule_id"]) for f in findings}
     maintained = recently_maintained(conn, ts)
@@ -267,7 +277,7 @@ def generate(conn, day: Date) -> dict:
             """, (f["machine_id"], rid, ts)).fetchone():
                 carried += 1
                 continue
-            if conn.execute("""
+            if not per_source and conn.execute("""
                 SELECT 1 FROM alert
                 WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NOT NULL
                   AND status IN ('open', 'acknowledged')
@@ -398,8 +408,9 @@ def set_inspected(conn, alert_id: int, inspected: bool, day: Date) -> dict:
             conn.execute("""UPDATE alert SET status = 'resolved', acknowledged_ts = ?, closed_ts = ?
                             WHERE alert_id = ?""", (ts, ts, alert_id))
         else:
-            # Can fail on ux_alert_one_active_per_rule if a newer alert for the
-            # same machine and rule is already open; the caller reports a 409.
+            # Can fail on ux_alert_one_active_per_rule (or, after 008, the
+            # per-source index) if a newer alert for the same machine and rule
+            # is already open; the caller reports a 409.
             conn.execute("""UPDATE alert SET status = 'open', closed_ts = NULL, acknowledged_ts = NULL
                             WHERE alert_id = ?""", (alert_id,))
     return {"alert_id": alert_id, "inspected": inspected, "date": day.isoformat()}

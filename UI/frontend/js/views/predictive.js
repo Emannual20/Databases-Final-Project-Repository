@@ -17,7 +17,9 @@ export async function render(root, { signal }) {
       <p class="hint">Two monitoring systems work side by side. <strong>Immediate condition monitoring</strong> (the database trigger, T-15)
       checks every single reading against the absolute limits and opens an immediate alert. <strong>Predictive maintenance</strong>
       (this check-in) looks at the 24-hour average against the 7-day baseline to find gradual wear. They answer different
-      questions, so a spike without a trend, or a trend without a spike, is not a contradiction. Each system manages only its own records.</p></div>
+      questions, so a spike without a trend, or a trend without a spike, is not a contradiction. Each system manages only its own records.
+      When both flag the same machine and rule (VIB_BASELINE_30 is evaluated by both), each keeps its own alert: one active alert
+      per machine, rule and source, never two from the same source.</p></div>
       <div class="panel-tools"><a class="btn small" href="#/risk">Risk ranking →</a><a class="btn small" href="#/planning">Plan the work →</a></div></div>
     <div id="pd-kpis" class="kpis">${loadingBlock(90)}</div>
     <div id="pd-rec"></div>

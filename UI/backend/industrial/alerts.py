@@ -59,8 +59,19 @@ def rule_setup(conn) -> dict:
     """Which evaluator applies which rule in THIS database (column and installed trigger text)."""
     sql = one(conn, "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_telemetry_check_alert_rules'")
     has_mode = extension_rules.has_evaluation_mode(conn)
+    per_source = one(conn, "SELECT 1 AS x FROM sqlite_master WHERE type = 'index' "
+                           "AND name = 'ux_alert_one_active_per_rule_source'") is not None
     return {"trigger_installed": sql is not None, "has_mode": has_mode,
-            "trigger_respects_modes": bool(sql and "evaluation_mode" in sql["sql"])}
+            "trigger_respects_modes": bool(sql and "evaluation_mode" in sql["sql"]),
+            "unique_per_source": per_source}
+
+
+def uniqueness_text(setup: dict) -> str:
+    if setup["unique_per_source"]:
+        return ("At most one open or acknowledged alert per machine, rule and source "
+                "(ux_alert_one_active_per_rule_source, migration 008): the trigger and the check-in can each hold "
+                "one for the same rule, but neither can hold two.")
+    return "At most one open or acknowledged alert per machine and rule (ux_alert_one_active_per_rule)."
 
 
 def evaluators(setup: dict, rule: dict) -> list:
@@ -91,9 +102,10 @@ WHERE (:as_of IS NULL OR a.triggered_ts <= :as_of)
   AND (:plant IS NULL OR p.plant_id = :plant)
   AND (:machine IS NULL OR a.machine_id = :machine)
   AND (:origin IS NULL OR (:origin = 'reading') = (a.telemetry_id IS NOT NULL))
+  AND (:rule IS NULL OR r.rule_code = :rule)
 """
 
-STATES = ("active", "closed", "all")
+STATES = ("active", "closed", "all", "open", "acknowledged", "resolved", "dismissed")  # the last four: current status
 ORIGINS = ("reading", "checkin", "all")
 
 
@@ -194,6 +206,15 @@ def describe(conn, a: dict, as_of) -> dict:
     return out
 
 
+def with_companion(d: dict, pairs: dict) -> dict:
+    """Add the other system's active alert for the same machine and rule, if there is one."""
+    other = [x for x in pairs.get((d["machine"]["machine_id"], d["rule"]["rule_code"]), ())
+             if x["alert_id"] != d["alert_id"] and d["active"]]
+    d["companion"] = ({"alert_id": other[0]["alert_id"], "origin": origin_of(other[0]["telemetry_id"]),
+                       "status": other[0]["status"]} if other else None)
+    return d
+
+
 def api_alerts(conn, req) -> dict:
     """GET /api/alerts: recorded alerts with their rule, origin and evidence, plus a summary."""
     q = req.query
@@ -208,15 +229,19 @@ def api_alerts(conn, req) -> dict:
     plant = int_arg(q, "plant", None, 1, 10_000)
     machine = int_arg(q, "machine", None, 1, 1_000_000)
     limit = int_arg(q, "limit", 200, 1, 1000)
+    rule = (q.get("rule") or "").strip() or None
+    if rule is not None and one(conn, "SELECT 1 AS x FROM alert_rule WHERE rule_code = ?", (rule,)) is None:
+        raise NotFound(f"alert rule {rule!r} not found")
     if machine is not None and one(conn, "SELECT 1 AS x FROM machine WHERE machine_id = ?", (machine,)) is None:
         raise NotFound(f"machine {machine} not found")
     if plant is not None and one(conn, "SELECT 1 AS x FROM plant WHERE plant_id = ?", (plant,)) is None:
         raise NotFound(f"plant {plant} not found")
     params = {"as_of": as_of, "plant": plant, "machine": machine,
-              "origin": None if origin == "all" else origin}
+              "origin": None if origin == "all" else origin, "rule": rule}
     mode = "r.evaluation_mode" if extension_rules.has_evaluation_mode(conn) else "NULL"
     found = rows(conn, ALERT_SQL.format(mode=mode) + " ORDER BY a.triggered_ts DESC, a.alert_id DESC", params)
-    selected = [a for a in found if state == "all" or (active_at(a, as_of) == (state == "active"))]
+    selected = [a for a in found if state == "all"
+                or (a["status"] == state if state not in ("active", "closed") else active_at(a, as_of) == (state == "active"))]
 
     active = [a for a in found if active_at(a, as_of)]
     def count_by(key, items):
@@ -235,6 +260,15 @@ def api_alerts(conn, req) -> dict:
         "active_by_rule": count_by(lambda a: a["rule_code"], active),
         "recorded_by_origin": count_by(lambda a: origin_of(a["telemetry_id"]), found),
     }
+    # The same machine and rule active in BOTH systems (possible after migration 008): two independent
+    # findings, which may still describe one physical condition. Each alert names its companion.
+    by_pair = {}
+    for a in active:
+        by_pair.setdefault((a["machine_id"], a["rule_code"]), []).append(a)
+    pairs = {k: v for k, v in by_pair.items() if len({origin_of(x["telemetry_id"]) for x in v}) > 1}
+    summary["active_same_rule_both_sources"] = [
+        {"machine_id": m, "rule_code": code, "alert_ids": sorted(x["alert_id"] for x in v)}
+        for (m, code), v in sorted(pairs.items())]
     if as_of is not None:
         last_week = rows(conn, """SELECT COUNT(*) AS n FROM alert a JOIN machine m ON m.machine_id = a.machine_id
                                   WHERE a.triggered_ts > datetime(:as_of, '-7 days') AND a.triggered_ts <= :as_of
@@ -248,10 +282,11 @@ def api_alerts(conn, req) -> dict:
                                AND (:machine IS NULL OR a.machine_id = :machine)""", params)["n"]
     return {
         "as_of": as_of, "all_dates": every_date, "filters": {"plant": plant, "machine": machine,
-                                                             "state": state, "origin": origin},
+                                                             "state": state, "origin": origin, "rule": rule},
+        "unique_per_source": rule_setup(conn)["unique_per_source"],
         "summary": summary,
         "raised_after_as_of": later,
-        "alerts": [describe(conn, a, as_of) for a in selected[:limit]],
+        "alerts": [with_companion(describe(conn, a, as_of), pairs) for a in selected[:limit]],
         "truncated": len(selected) > limit,
         "origins": ORIGIN,
         "managed_by": MANAGED_BY,
@@ -282,6 +317,8 @@ def api_alert_rules(conn, req) -> dict:
         "trigger_installed": setup["trigger_installed"],
         "evaluation_modes": setup["has_mode"],
         "trigger_respects_modes": setup["trigger_respects_modes"],
+        "unique_per_source": setup["unique_per_source"],
+        "uniqueness": uniqueness_text(setup),
         "classification": (
             "Migration 007 is applied: each rule's evaluation_mode decides which system applies it."
             if setup["has_mode"] and (setup["trigger_respects_modes"] or not setup["trigger_installed"]) else
@@ -293,7 +330,7 @@ def api_alert_rules(conn, req) -> dict:
                         + (" whose evaluation_mode is 'reading' or 'both' (migration 007)" if setup["trigger_respects_modes"]
                            else "") + ". absolute_threshold: the reading itself; "
                         "baseline_deviation: the reading vs the mean of the machine's readings in the preceding 7 days. "
-                        "At most one open or acknowledged alert per machine and rule (ux_alert_one_active_per_rule)."),
+                        + uniqueness_text(setup)),
             "checkin": ("Predictive maintenance. Daily check-in (predictive.py): at 06:00, for baseline_deviation rules "
                         + ("whose evaluation_mode is 'daily_average' or 'both' " if setup["has_mode"] else "")
                         + "only, the 24-hour average vs the mean of the 7 days before it; machines maintained in the "

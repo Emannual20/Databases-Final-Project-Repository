@@ -274,8 +274,18 @@ def api_form(conn, req):
         if machine is None:
             raise NotFound(f"No machine exists with ID {mid}. Please select a valid machine "
                            f"(the database has {len(machines)} machines).")
+        alerts = rows(conn, SQL["wo_machine_alerts"], {"machine_id": mid})
+        # Source of each alert (the shared SQL above is unchanged): telemetry_id set = immediate alert of the
+        # database trigger, NULL = the daily check-in. One machine may have one of each for the same rule;
+        # a work order still references ONE alert (work_order.alert_id), and nothing is created automatically.
+        src = {r["alert_id"]: r for r in rows(conn, """
+            SELECT a.alert_id, r.rule_code, CASE WHEN a.telemetry_id IS NULL THEN 'checkin' ELSE 'reading' END AS origin
+            FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id WHERE a.machine_id = :machine_id""",
+            {"machine_id": mid})}
+        for a in alerts:
+            a.update(rule_code=src[a["alert_id"]]["rule_code"], origin=src[a["alert_id"]]["origin"])
         out.update(machine=machine, technicians=rows(conn, SQL["wo3_eligible_technicians"], {"machine_id": mid}),
-                   alerts=rows(conn, SQL["wo_machine_alerts"], {"machine_id": mid}))
+                   alerts=alerts)
     return out
 
 
