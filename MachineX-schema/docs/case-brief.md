@@ -1,4 +1,4 @@
-# RICE & SHINE — MachineX Case Brief
+# RICE & SHINE: MachineX Case Brief
 
 Nov 26, 2026 · @Rayan
 
@@ -22,7 +22,7 @@ Four product series and one spare-parts line are built across the five plants. E
 | RS-H | RS-H8 | Tracked rice combine harvester | RICE | Plant 4 Cologne | not stated | Southeast Asia, southern Europe |
 | RS-D | RS-D300, RS-D450 | Pneumatic grain drill | GRAIN | Plant 3 Bielefeld (southern fit-out at Plant 5 Frankfurt) | \~300 | Germany, France, Poland |
 | RS-C | RS-C600 (5.5 m / 7.5 m) | Combine header, fits Claas and John Deere | GRAIN | Plant 4 Cologne (southern fit-out at Plant 5 Frankfurt) | \~250 sets incl. attachments | Europe |
-| Spare parts | Gearbox series A, seed-metering modules | Drivetrain and metering components | — | Plant 2 Gütersloh (depot at Plant 5 Frankfurt) | not stated | Global after-sales |
+| Spare parts | Gearbox series A, seed-metering modules | Drivetrain and metering components | none | Plant 2 Gütersloh (depot at Plant 5 Frankfurt) | not stated | Global after-sales |
 
 ## Problem statement
 

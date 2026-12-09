@@ -51,7 +51,9 @@ All in [`queries.sql`](../queries.sql), available as forms in Datasette (`uv run
 
 **Scale:** 100 machines in 5 plants, about 884,000 rows after ingestion (876,100 telemetry rows).
 
-## 7. Cut list (not this term)
+## 7. Cut list (what we deliberately leave out)
+
+These are things a real maintenance system could have, but we chose not to build them in this project, so that the core works well and stays explainable.
 
 - Machine-learning detection (Isolation Forest, autoencoders, model voting). Detection is SQL baselines.
 - Live machine connections (OPC UA, MQTT), streaming, temperature sensors.
