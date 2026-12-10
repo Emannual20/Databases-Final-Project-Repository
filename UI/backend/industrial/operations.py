@@ -116,6 +116,12 @@ def oee_breakdown(conn, sid: int, start: str, end: str, group_by="all", **flt) -
     def finish(name, g):
         res = om.compute_oee(g["scheduled"], g["excluded"], g["states"].get("RUN", 0.0), g["lines"])
         d = res.as_dict()
+        # Ratios above are computed from the unrounded sums. Pro-rated counts may legitimately be fractional, but
+        # digits past the third decimal are only floating-point residue (92695.99996627068 -> 92696.0).
+        for k in ("scheduled_s", "excluded_s", "planned_s", "run_s", "ideal_output_s",
+                  "total_count", "good_count", "reject_count"):
+            if isinstance(d.get(k), float):
+                d[k] = round(d[k], 3)
         d["group"] = name
         d["losses_s"] = {s: round(g["states"].get(s, 0.0), 1) for s in LOSS_STATES if g["states"].get(s)}
         d["state_s"] = {s: round(v, 1) for s, v in g["states"].items()}
