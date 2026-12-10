@@ -629,6 +629,146 @@ def migrate_v8(db: Path, log=print, rollback=False, _fail_after_install=False) -
     return report
 
 
+# ---------------------------------------------------------------------
+# Team alert rules (T-13 seeds + T-15 trigger) for a v6 database that was
+# built before Person 5's commit 76253f0 (4 Dec). Runs before 007.
+# ---------------------------------------------------------------------
+
+TEAM_RULE_COLUMNS = ("rule_code", "description", "rule_type", "metric", "operator", "threshold", "severity",
+                     "is_active")
+
+
+def team_seed_rules(schema_dir: Path = SCHEMA_DIR) -> list:
+    """The alert_rule rows exactly as seed.sql inserts them (T-13, Person 5), read by running schema.sql and
+    seed.sql's alert_rule INSERT in an in-memory database. alert_rule_id is left out: in an older database
+    those ids may already belong to other rules, so rows are matched by rule_code (UNIQUE)."""
+    seed = (schema_dir / "seed.sql").read_text(encoding="utf-8")
+    start = seed.index("INSERT INTO alert_rule")
+    mem = sqlite3.connect(":memory:")
+    try:
+        mem.executescript((schema_dir / "schema.sql").read_text(encoding="utf-8"))
+        mem.execute(seed[start:seed.index(";", start)])
+        return [dict(zip(TEAM_RULE_COLUMNS, r)) for r in mem.execute(
+            f"SELECT {', '.join(TEAM_RULE_COLUMNS)} FROM alert_rule ORDER BY alert_rule_id")]
+    finally:
+        mem.close()
+
+
+def _rule_row(conn, code: str):
+    row = conn.execute(f"SELECT {', '.join(TEAM_RULE_COLUMNS)} FROM alert_rule WHERE rule_code = ?", (code,)).fetchone()
+    return dict(zip(TEAM_RULE_COLUMNS, row)) if row else None
+
+
+def has_team_alert_trigger(conn) -> bool:
+    return _sql_of(conn, "trigger", ALERT_TRIGGER) is not None
+
+
+def install_team_alert_rules(conn) -> dict:
+    """Inside the caller's transaction: add the T-13 seed rules that are missing (by rule_code, values exactly as
+    seed.sql), install the T-15 trigger exactly as schema.sql defines it, and apply the team's T-13 decision B
+    (rules.align_extension_rules: an extension rule that overlaps an active team baseline rule is switched off,
+    never deleted). Existing alerts, readings and every other table are not touched."""
+    if has_team_alert_trigger(conn):
+        raise RuntimeError(f"{ALERT_TRIGGER} is already installed; nothing to do")
+    if rules.has_evaluation_mode(conn):
+        raise RuntimeError("migration 007 is already applied; the team alert rules must be installed before it")
+    existing = _sql_of(conn, "index", TEAM_ALERT_INDEX)
+    if existing is None or _norm(existing) != _norm(team_alert_index()):
+        raise RuntimeError(f"{TEAM_ALERT_INDEX} is missing or differs from schema.sql; refusing to continue")
+    added = []
+    for rule in team_seed_rules():
+        have = _rule_row(conn, rule["rule_code"])
+        if have is None:
+            conn.execute(f"INSERT INTO alert_rule ({', '.join(TEAM_RULE_COLUMNS)}) VALUES ({', '.join('?' * len(TEAM_RULE_COLUMNS))})",
+                         [rule[c] for c in TEAM_RULE_COLUMNS])
+            added.append(rule["rule_code"])
+        elif have != rule:
+            raise RuntimeError(f"alert_rule {rule['rule_code']} exists with other values than seed.sql "
+                               f"({have}); refusing to change it")
+    conn.execute(team_alert_trigger())
+    switched_off = rules.overlapping_baseline_rules(conn)
+    conn.executemany("UPDATE alert_rule SET is_active = 0 WHERE rule_code = ?", [(c,) for c in switched_off])
+    return {"rules_added": added, "trigger": "installed: schema.sql version (T-15)",
+            "extension_rules_switched_off": switched_off}
+
+
+def remove_team_alert_rules(conn) -> dict:
+    """Undo install_team_alert_rules inside the caller's transaction. Refuses while any alert refers to a team
+    seed rule (an alert is never deleted), or when the trigger is not schema.sql's version (roll back 007 first)."""
+    trig = _sql_of(conn, "trigger", ALERT_TRIGGER)
+    if trig is None or _norm(trig) != _norm(team_alert_trigger()):
+        raise RuntimeError(f"{ALERT_TRIGGER} is not schema.sql's version; roll back 007 (--v7-rollback) first")
+    seeds = [r for r in team_seed_rules() if _rule_row(conn, r["rule_code"]) == r]
+    codes = [r["rule_code"] for r in seeds]
+    used = conn.execute(f"""SELECT r.rule_code, COUNT(*) FROM alert a JOIN alert_rule r USING (alert_rule_id)
+                            WHERE r.rule_code IN ({','.join('?' * len(codes))}) GROUP BY 1""", codes).fetchall() if codes else []
+    if used:
+        raise RuntimeError("cannot roll back: alerts refer to the team rules ("
+                           + ", ".join(f"{c}: {n}" for c, n in used) + "). Alerts are never deleted automatically.")
+    conn.execute(f"DROP TRIGGER {ALERT_TRIGGER}")
+    conn.executemany("DELETE FROM alert_rule WHERE rule_code = ?", [(c,) for c in codes])
+    covered = rules.team_baseline_metrics(conn)
+    back_on = [r[0] for r in conn.execute(
+        f"""SELECT rule_code, metric FROM alert_rule WHERE is_active = 0 AND rule_type = 'baseline_deviation'
+            AND rule_code IN ({','.join('?' * len(rules.EXTENSION_CODES))})""", rules.EXTENSION_CODES) if r[1] not in covered]
+    conn.executemany("UPDATE alert_rule SET is_active = 1 WHERE rule_code = ?", [(c,) for c in back_on])
+    return {"rules_removed": codes, "trigger": "removed", "extension_rules_switched_on": back_on}
+
+
+def _alert_rule_rows(conn) -> list:
+    return [tuple(r) for r in conn.execute(
+        f"SELECT alert_rule_id, {', '.join(TEAM_RULE_COLUMNS)} FROM alert_rule ORDER BY alert_rule_id")]
+
+
+def migrate_team_alert_rules(db: Path, log=print, rollback=False) -> dict:
+    """v6 database without T-13/T-15 -> v6 with them (or back). The schema version does not change: schema.sql
+    already contains the trigger and seed.sql the rules; this only brings an older file up to them. Every table
+    except alert_rule is fingerprinted before and after (no row may change); integrity_check and
+    foreign_key_check must pass. Make a backup first: this changes the file."""
+    conn = sqlite3.connect(db, timeout=30, isolation_level=None)
+    report = {"database": str(db), "started_at": datetime.now().isoformat(timespec="seconds"),
+              "direction": "rollback (remove team alert rules)" if rollback else "install team alert rules (T-13/T-15)"}
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version != 6:
+        conn.close()
+        raise SystemExit(f"expected schema v6, found v{version}"
+                         + (" (roll back 008 and 007 first)" if rollback and version > 6 else ""))
+    tables = [r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    before = {tb: fingerprint(conn, tb) for tb in tables if tb != "alert_rule"}
+    report["alert_rule_before"] = _alert_rule_rows(conn)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        report.update(remove_team_alert_rules(conn) if rollback else install_team_alert_rules(conn))
+        conn.execute("COMMIT")
+    except RuntimeError as e:
+        conn.execute("ROLLBACK")
+        conn.close()
+        raise SystemExit(str(e))
+    except Exception:
+        conn.execute("ROLLBACK")
+        conn.close()
+        raise
+    after = {tb: fingerprint(conn, tb) for tb in before}
+    report["alert_rule_after"] = _alert_rule_rows(conn)
+    report["tables_changed"] = [tb for tb in before if before[tb] != after[tb]]
+    report["integrity_check"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    report["foreign_key_violations"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+    report["user_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    if report["tables_changed"]:
+        raise SystemExit(f"TABLES CHANGED: {report['tables_changed']}")
+    if report["integrity_check"] != "ok" or report["foreign_key_violations"]:
+        raise SystemExit(f"integrity problem: {report['integrity_check']}, fk={report['foreign_key_violations']}")
+    if rollback:
+        log(f"schema v6: removed {report['rules_removed']} and {ALERT_TRIGGER}; switched back on "
+            f"{report['extension_rules_switched_on']}; other tables unchanged; integrity_check ok")
+    else:
+        log(f"schema v6: added {report['rules_added']}, installed {ALERT_TRIGGER} (schema.sql); switched off "
+            f"{report['extension_rules_switched_off']} (T-13 decision B); other tables unchanged; integrity_check ok")
+    return report
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--db", type=Path, required=True, help="development database to migrate")
@@ -646,7 +786,20 @@ def main(argv=None) -> int:
     ap.add_argument("--v8", action="store_true",
                     help="ONLY migrate v7 -> v8 (one active alert per machine, rule and source); nothing else runs")
     ap.add_argument("--v8-rollback", action="store_true", help="ONLY undo v8 (back to v7)")
+    ap.add_argument("--team-alert-rules", action="store_true",
+                    help="ONLY for a v6 database built before T-13/T-15: add seed.sql's alert rules and schema.sql's "
+                         "alert trigger (run before --v7); nothing else runs")
+    ap.add_argument("--team-alert-rules-rollback", action="store_true",
+                    help="ONLY undo --team-alert-rules (v6; refuses while alerts refer to the team rules)")
     a = ap.parse_args(argv)
+    if a.team_alert_rules or a.team_alert_rules_rollback:
+        for p in a.protect:
+            if p.resolve() == a.db.resolve():
+                raise SystemExit("refusing: --db is a protected database")
+        rep = migrate_team_alert_rules(a.db, rollback=a.team_alert_rules_rollback)
+        if a.report:
+            a.report.write_text(json.dumps(rep, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
+        return 0
     if a.v8 or a.v8_rollback:
         for p in a.protect:
             if p.resolve() == a.db.resolve():
