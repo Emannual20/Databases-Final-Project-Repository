@@ -1,8 +1,9 @@
 """
 Regression tests on the full development database (the real 2015 dataset,
-migrated to v5). Opened READ-ONLY. Skipped when the database is not there.
+migrated to v5 or later; README "Setup" builds it). Opened READ-ONLY.
+Skipped when the database is not there.
 
-    set MACHINEX_DEV_DB=<path to machinex-dev-v5.db>     (Windows, optional)
+    set MACHINEX_DEV_DB=<path to the development database>     (Windows, optional)
     python -m unittest discover -s UI/backend/tests -v
 
 Checks that the window-function drift (sensor_day) reproduces Rayan's
@@ -21,9 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import predictive  # noqa: E402
 from industrial import risk  # noqa: E402
 
-DEV_DB = Path(os.environ.get("MACHINEX_DEV_DB", Path(os.environ.get("LOCALAPPDATA", "")) / "MachineX" / "machinex-dev-v5.db"))
+DEV_DB = Path(os.environ.get("MACHINEX_DEV_DB", Path(os.environ.get("LOCALAPPDATA", "")) / "MachineX" / "machinex-dev-v6.db"))
 PRE_ALIGNMENT_DB = DEV_DB.with_name("machinex-dev-pre-alignment.db")
 QUERIES = Path(__file__).resolve().parents[3] / "MachineX-schema" / "queries.sql"
+MIGRATIONS = QUERIES.parent / "migrations"
 
 
 def named_queries() -> dict:
@@ -53,7 +55,23 @@ class DevDatabaseTest(unittest.TestCase):
         cls.conn.close()
 
     def test_schema_version_and_integrity(self):
-        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 5)
+        # The development copy may sit at any migrated version (v5 .. the newest file in migrations/); what must
+        # hold is that user_version, the schema_migration ledger, the migration files and the schema agree.
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        files = {int(p.name[:3]): p.stem for p in MIGRATIONS.glob("[0-9][0-9][0-9]_*.sql")}
+        self.assertGreaterEqual(version, 5, "the regression tests below need at least migration 005")
+        self.assertLessEqual(version, max(files), "user_version is newer than any migration file")
+        ledger = [tuple(r) for r in self.conn.execute("SELECT version, name FROM schema_migration ORDER BY version")]
+        self.assertEqual(ledger, [(v, files[v]) for v in range(4, version + 1)],
+                         "schema_migration must list every migration from 004 up to user_version, by file name")
+        objects = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master")}
+        alert_rule_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(alert_rule)")}
+        expected = {6: "trg_work_order_status_transitions" in objects,
+                    7: "evaluation_mode" in alert_rule_cols,
+                    8: "ux_alert_one_active_per_rule_source" in objects and "ux_alert_one_active_per_rule" not in objects}
+        for v, present in expected.items():
+            with self.subTest(migration=v):
+                self.assertEqual(present, version >= v, f"schema objects of migration {v:03d} vs user_version {version}")
         self.assertEqual(self.conn.execute("PRAGMA quick_check").fetchone()[0], "ok")
         self.assertEqual(self.conn.execute("PRAGMA foreign_key_check").fetchall(), [])
 
