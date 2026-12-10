@@ -284,6 +284,11 @@ class E2E(unittest.TestCase):
         for city in APPROVED:
             self.assertIn(city, seen)
         self.go("#/", settle=2000)
+        if self.page.locator("#daily #record-tasks").count():   # a freshly built database: 31 March not recorded yet
+            self.sign_in()                                       # (this suite works on a temporary copy)
+            self.page.click("#daily #record-tasks")
+            self.page.wait_for_timeout(1500)
+            self.go("#/", settle=2000)
         daily = self.page.locator("#daily").inner_text()
         self.assertIn("Tom Brown", daily)                      # Gütersloh's mechanical technician
         self.assertEqual(self.page.locator("#map .site").count(), 5)
@@ -348,7 +353,12 @@ class E2E(unittest.TestCase):
         self.page.fill('#login-form [name="username"]', "e2e-admin")
         self.page.fill('#login-form [name="password"]', "not-the-password-0")
         self.page.click('#login-form [type="submit"]')
-        self.page.wait_for_timeout(2500)
+        # scrypt makes a refused login deliberately slow: wait (up to 10 s) for the answer instead of a fixed time.
+        # Polled from Python: the page's CSP forbids the eval that wait_for_function would need.
+        for _ in range(40):
+            if self.page.locator(".login-msg").inner_text().strip() not in ("", "Signing in…"):
+                break
+            self.page.wait_for_timeout(250)
         self.assertEqual(self.page.locator(".login-msg").inner_text().strip(), "Invalid username or password.")
         self.assertEqual(self.page.locator(".auth-chip.public").count(), 1)
         self.errors = [e for e in self.errors if "401" not in e]     # the browser logs the refused request itself
