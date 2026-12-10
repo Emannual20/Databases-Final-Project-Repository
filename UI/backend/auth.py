@@ -261,14 +261,22 @@ def _client_hash(conn, client: str) -> str:
     return hmac.new(bytes.fromhex(row["value"]), client.encode(), hashlib.sha256).hexdigest()[:32]
 
 
+def _username_key(conn, username: str) -> str:
+    """What login_attempt keeps instead of the typed name: a keyed hash (same secret as the client hash). The
+    per-user throttle still works, but a password typed into the username field is never stored."""
+    return "u:" + _client_hash(conn, "user:" + username)
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _throttle(conn, client_h: str, username: str):
+def _throttle(conn, client_h: str, user_key: str):
     t = time.time()
     conn.execute("DELETE FROM login_attempt WHERE ts < ?", (t - 86400,))
-    for col, val, limit in (("client_hash", client_h, MAX_FAIL_CLIENT), ("username", username, MAX_FAIL_USER)):
+    # Rows written before usernames were hashed hold the typed text: remove them (they only fed the throttle).
+    conn.execute("DELETE FROM login_attempt WHERE username NOT LIKE 'u:%'")
+    for col, val, limit in (("client_hash", client_h, MAX_FAIL_CLIENT), ("username", user_key, MAX_FAIL_USER)):
         rows = conn.execute(f"SELECT ts FROM login_attempt WHERE {col} = ? AND success = 0 AND ts > ? ORDER BY ts",
                             (val, t - WINDOW)).fetchall()
         if len(rows) >= limit:
@@ -285,12 +293,13 @@ def login(username: str, password: str, client: str, old_token: str | None = Non
     try:
         with conn:
             ch = _client_hash(conn, client)
-            _throttle(conn, ch, username)
+            uk = _username_key(conn, username)
+            _throttle(conn, ch, uk)
         row = conn.execute("SELECT password_hash FROM admin_user WHERE username = ? AND is_active = 1", (username,)).fetchone()
         ok = verify_password(password, row["password_hash"] if row else _dummy_hash()) and row is not None
         with conn:
             conn.execute("INSERT INTO login_attempt (ts, client_hash, username, success) VALUES (?, ?, ?, ?)",
-                         (time.time(), ch, username, int(ok)))
+                         (time.time(), ch, uk, int(ok)))
             if not ok:
                 audit(conn, username if row else "(unknown user)", "login", "session", None, "denied")
         if not ok:                                   # raised after the commit, so the failure is counted

@@ -188,7 +188,7 @@ async function boot() {
     ]);
     status.textContent = `● connected · ${h.row_counts.machine} machines`;
     status.className = "status ok";
-    status.title = h.database;
+    status.title = `database schema v${h.schema_version}`;
     shared.plants = plants;
     shared.machines = ms.machines.map((m) => ({ machine_id: m.machine_id, machine_name: m.machine_name, plant_id: m.plant_id,
                                                 city: m.city, model: m.model }));

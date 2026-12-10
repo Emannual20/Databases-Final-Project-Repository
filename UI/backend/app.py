@@ -97,7 +97,8 @@ def api_health(conn, req):
               "failure_event", "maintenance_event", "alert", "work_order"]
     # Table names come from the fixed list above, not from the request.
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
-    return {"status": "ok", "database": str(DB_PATH), "row_counts": counts}
+    # No file path here: this endpoint is public, and the server's folder layout is nobody's business.
+    return {"status": "ok", "schema_version": conn.execute("PRAGMA user_version").fetchone()[0], "row_counts": counts}
 
 
 PLANTS_SQL = """
@@ -496,6 +497,7 @@ AUDIT_ACTION = {
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "MachineXUI/0.2"
+    sys_version = ""        # the Server header names the app only, not the Python version
 
     def do_GET(self):
         url = urlparse(self.path)
