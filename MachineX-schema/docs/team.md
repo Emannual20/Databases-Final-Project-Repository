@@ -2,7 +2,7 @@
 
 **Working pods:** three pods of three, one per delivery: Pod A builds the data slice, Pod B proves it (performance, integrity, security), Pod C builds the surface (interface, story, demo). The Product Owner and the process keeper are roles worn on top of a pod role.
 
-Known GitHub collaborators so far: @Emannual20, @isa-babayev-ibabayev, @jmanuel08, @yajnas-crypto, @Jonathan-T-B, @rayansls, @mmlin801597, @AronGrudaj, @htetnaing28
+Known GitHub collaborators so far: [@Emannual20](https://github.com/Emannual20), [@isa-babayev-ibabayev](https://github.com/isa-babayev-ibabayev), [@jmanuel08](https://github.com/jmanuel08), [@yajnas-crypto](https://github.com/yajnas-crypto), [@Jonathan-T-B](https://github.com/Jonathan-T-B), [@rayansls](https://github.com/rayansls), [@mmlin801597](https://github.com/mmlin801597), [@AronGrudaj](https://github.com/AronGrudaj), [@htetnaing28](https://github.com/htetnaing28)
  
 
 ## Roles and ownership
