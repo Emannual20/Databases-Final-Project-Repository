@@ -6,7 +6,7 @@ never modify the database even if a handler had a bug.
 """
 import re
 
-from .common import as_of_from, int_arg, machine_or_404, scenario_from, BadRequest
+from .common import as_of_from, cached, int_arg, machine_or_404, scenario_from, BadRequest
 from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries, alerts, alert_lifecycle
 
 
@@ -29,7 +29,13 @@ def _risk_eval(conn, req):
         raise BadRequest("from/to must be YYYY-MM-DD")
     if f < "2015-01-09" or t > "2015-12-31":
         raise BadRequest("evaluation range must lie between 2015-01-09 and 2015-12-31")
-    return risk.evaluate(conn, f, t, int_arg(req.query, "horizon", 1, 1, 14))
+    horizon = int_arg(req.query, "horizon", 1, 1, 14)
+    return cached("risk_evaluation", (f, t, horizon), lambda: risk.evaluate(conn, f, t, horizon))
+
+
+def _oee(conn, req):
+    # The key is the whole query string (operations.api_oee validates it; a rejected request is not cached).
+    return cached("oee", tuple(sorted(req.query.items())), lambda: operations.api_oee(conn, req.query))
 
 
 def _layout(conn, req):
@@ -101,7 +107,7 @@ ROUTES = [
      "State, activity and provenance definitions"),
     ("GET", r"^/api/episodes/(\d+)$", lambda c, r: operations.api_episode(c, r.args[0]), False,
      "One fault / maintenance / inspection stop with activities and duration breakdown"),
-    ("GET", r"^/api/oee$", lambda c, r: operations.api_oee(c, r.query), False,
+    ("GET", r"^/api/oee$", _oee, False,
      "OEE, losses, waterfall, Pareto, trend and shift comparison (scenario, as_of, period, plant, model, machine, shift, group_by)"),
     ("GET", r"^/api/reliability$", lambda c, r: operations.api_reliability(c, r.query), False,
      "Historical failure statistics and simulated MTBF / MTTR (as_of, period, plant, model, machine, scenario)"),
