@@ -405,6 +405,59 @@ class BrowserPageTests(FixtureDB):
         r = self.get("/machinex/q7_technicians_for_machine?machine_id=17")
         self.assertIn('class="rows-and-columns"', r.text)
 
+    def test_json_and_csv_refuse_the_inputs_the_form_refuses(self):
+        cases = {"q1_morning_risk_list": {
+                     "as_of=31.03.2015&plant=": "Invalid date format",
+                     "as_of=2017-01-01+06:00:00&plant=": "outside the period",
+                     "as_of=2015-02-30+06:00:00&plant=": "not a real calendar date",
+                     "plant=": "Enter as_of",
+                     "as_of=2015-03-31+06:00:00&plant=Unknown-Test-Plant": "could not be found"},
+                 "q2_machine_history": {
+                     "machine_id=999999&as_of=2015-03-31+06:00:00": "No machine exists with ID 999999",
+                     "machine_id=abc&as_of=2015-03-31+06:00:00": "is not a machine id"},
+                 "q8_supply_impact": {"plant=": "Enter a plant"}}
+        for name, queries in cases.items():
+            for query, text in queries.items():
+                r = self.get(f"/machinex/{name}.json?{query}")
+                self.assertEqual(r.status_code, 400, (name, query))
+                body = r.json()
+                self.assertFalse(body["ok"])
+                self.assertIn(text, body["error"])
+                self.assertNotIn("rows", body)
+                self.assertTrue(all(p["level"] in ("error", "warning") for p in body["problems"]))
+                r = self.get(f"/machinex/{name}.csv?{query}")
+                self.assertEqual(r.status_code, 400, (name, query))
+                self.assertIn(text, r.text)
+
+    def test_json_still_answers_valid_queries_with_bound_parameters(self):
+        r = self.get("/machinex/q7_technicians_for_machine.json?machine_id=17")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["rows"])
+        self.assertIn(":machine_id", body["query"]["sql"])
+        self.assertEqual(body["query"]["params"], {"machine_id": "17"})
+        html = self.get("/machinex/q7_technicians_for_machine?machine_id=17").text
+        for row in body["rows"]:
+            self.assertIn(str(row[1]), html)
+
+    def test_json_valid_query_with_no_rows_is_still_ok(self):
+        r = self.get("/machinex/q5_open_work_orders_aging.json?as_of=2015-03-31+06:00:00")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["rows"], [])
+        self.assertTrue(r.json()["ok"])
+
+    def test_json_warning_is_a_header_and_the_result_is_kept(self):
+        first = self.conn.execute("SELECT MIN(ts) FROM telemetry").fetchone()[0]
+        r = self.get("/machinex/q1_morning_risk_list.json?as_of=" + first.replace(" ", "+") + "&plant=")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["ok"])
+        self.assertIn("7-day", r.headers.get("x-machinex-warning", ""))
+
+    def test_queries_without_parameters_and_tables_are_not_guarded(self):
+        self.assertEqual(self.get("/machinex/q6_technician_workload.json").status_code, 200)
+        self.assertEqual(self.get("/machinex/plant.json").status_code, 200)
+
     def test_anonymous_post_is_refused_even_with_a_valid_csrf_token(self):
         cookies, token = self.session(signed_in=False)
         r = self.post("/-/work-orders/new", {"csrftoken": token, "machine_id": "17", "title": "x",
