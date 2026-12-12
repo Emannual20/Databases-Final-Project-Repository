@@ -415,6 +415,7 @@ Built databases (`*.db`), downloaded data, authentication files and private serv
 | Myo Min Lin | [@mmlin801597](https://github.com/mmlin801597) |
 | Aron Grudaj | [@AronGrudaj](https://github.com/AronGrudaj) |
 | Jonathan Behring | [@Jonathan-T-B](https://github.com/Jonathan-T-B) |
+| Htet Naing | [@htetnaing28](https://github.com/htetnaing28) |
 
 Individual portfolio repositories:
 
