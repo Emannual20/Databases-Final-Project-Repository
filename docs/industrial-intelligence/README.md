@@ -1,6 +1,6 @@
 # MachineX Industrial Intelligence — the extended application
 
-Review branch `feature/p7-machinex-interface` (Person 7). It contains, in
+Originally reviewed on branch `feature/p7-machinex-interface` (Person 7); the current version is on `feature/alert-trigger-interface-integration` (see the [main README](../../README.md) for the complete setup). It contains, in
 this order: Person 5's branch `P5-Integrity-and-Automation` (T-13 … T-15,
 including the work-order status trigger T-14), Person 7's Datasette
 interface (T-09, T-18, T-27, see [`MachineX-schema/docs/interface`](../../MachineX-schema/docs/interface/INTERFACE-GUIDE.md)),
@@ -38,7 +38,7 @@ Requirements: Python 3.12 or newer and `uv` (the team's tooling). Windows
 PowerShell shown; on Linux/macOS use `/` paths.
 
 ```powershell
-git clone --branch feature/p7-machinex-interface https://github.com/Emannual20/Databases-Final-Project-Repository.git
+git clone --branch feature/alert-trigger-interface-integration https://github.com/Emannual20/Databases-Final-Project-Repository.git
 cd Databases-Final-Project-Repository\MachineX-schema
 uv sync                                 # Datasette 0.65.6 (pinned)
 uv run python ingest.py                 # downloads the 5 CSVs once, builds machinex.db (about 1 minute)

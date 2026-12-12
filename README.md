@@ -1,28 +1,427 @@
-# Databases Final Project
+# MachineX: maintenance intelligence for RICE & SHINE
 
-HSBI Databases final project (WS 2026/27): MachineX, maintenance intelligence for RICE & SHINE. The whole project lives in [`MachineX-schema/`](MachineX-schema/): schema, ingestion, queries, interface, tests and docs. Start with its [README](MachineX-schema/README.md).
+HSBI Databases final project (WS 2026/27). MachineX is an SQLite database, a set of official SQL queries and a web application that help the maintenance team of the fictional company **RICE & SHINE** decide which machine a technician should visit first.
 
-## Rebuild in three commands
+> ## Live online demonstration
+>
+> **https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/**
+>
+> Open it in any current browser on a computer, tablet or smartphone. Nothing has to be installed. Everybody can explore every page in **read-only** mode; changing records needs an administrator account (see [Administrator access](#4-administrator-access)).
+>
+> The same application can also be run completely on your own computer from this repository: see [Run MachineX on your own computer](#7-run-machinex-on-your-own-computer).
 
-You need [uv](https://docs.astral.sh/uv/). From the `MachineX-schema/` folder:
+Branch: `feature/alert-trigger-interface-integration` (for group review before it is merged into `main`).
 
+## Contents
+
+1. [Project overview](#1-project-overview)
+2. [Where the data comes from](#2-where-the-data-comes-from)
+3. [Live online demonstration](#3-live-online-demonstration)
+4. [Administrator access](#4-administrator-access)
+5. [Technology stack](#5-technology-stack)
+6. [Database design](#6-database-design)
+7. [Run MachineX on your own computer](#7-run-machinex-on-your-own-computer)
+8. [How to use MachineX (demonstration guide)](#8-how-to-use-machinex-demonstration-guide)
+9. [The two alert systems](#9-the-two-alert-systems)
+10. [Testing](#10-testing)
+11. [Limitations and decisions still open](#11-limitations-and-decisions-still-open)
+12. [Project structure and further documentation](#12-project-structure-and-further-documentation)
+13. [Group members](#13-group-members)
+
+---
+
+## 1. Project overview
+
+RICE & SHINE builds rice transplanters, grain drills and combine headers in **five plants** in Germany: Düsseldorf, Gütersloh, Bielefeld and Cologne (North Rhine-Westphalia) and Frankfurt (Hesse). The company has **100 production machines**. Its technicians inspect machines by the calendar, so they check healthy machines while degrading ones fail without warning.
+
+MachineX loads one year (2015) of hourly sensor readings, error events, failures and maintenance events for the 100 machines into one SQLite file and answers the question *"which machine should the technician visit first this morning?"*.
+
+What the project contains:
+
+| Part | What it does |
+| --- | --- |
+| **Database** (`MachineX-schema/schema.sql`) | 17 tables with primary, foreign and composite keys, `CHECK` constraints and triggers that refuse bad data inside the database |
+| **Ingestion** (`ingest.py`) | Downloads the five source CSV files, checks their SHA-256 checksums, validates every row and moves bad rows to a `quarantine` table. A second run adds 0 rows |
+| **Database automation** | Aron's alert trigger opens an alert the moment a reading breaks a rule; a second trigger only allows legal work-order status changes |
+| **Official queries** (`queries.sql`) | Ten named queries, Q1 to Q10 (morning risk list, machine history, overdue components, open work orders, technician workload, supply impact, quarantine report, …), each with bound parameters |
+| **Official Datasette interface** (`serve.py`) | Every official query as a web form, with clear messages for bad input, plus work-order pages |
+| **Predictive maintenance** | Rayan's daily check-in compares each machine's last 24 hours with its own previous week and proposes inspection or maintenance tasks |
+| **Work-order management** | Create a work order for a machine, assign a technician who covers its plant, move it through `requested → planned → in_progress → waiting_parts → done → closed`; illegal moves are refused by the database |
+| **Extended application** (`UI/`) | An industrial analytics web application with 18 modules: management overview, 2D and 3D factory, sensor analytics, thresholds, lifecycle, risk and reliability, maintenance planning, OEE, scenarios, database analytics and more |
+
+### What kind of information is shown
+
+MachineX always labels where a number comes from. Please keep these kinds apart:
+
+| Kind | Meaning | Examples |
+| --- | --- | --- |
+| **Historical source data** | Imported unchanged from the public dataset (see section 2) | telemetry readings, error events, failures, maintenance events |
+| **Configured information** | Facts written by the team for the RICE & SHINE story | plants, machine names, technicians, plant supply links, alert rules |
+| **Derived calculations** | Computed from the historical data, never stored as measurements | vibration change against the 7-day baseline, risk score, daily sensor statistics, reliability figures |
+| **Simulated data** | Generated by the extended application's seeded scenario generator, only shown in **Simulation** mode and marked *Sim* | machine states, stop episodes, production counts, OEE |
+| **User-entered records** | Created by a signed-in administrator | work orders, maintenance plans, recorded check-in alerts, extra scenarios |
+
+The simulated production data are assumptions for demonstration. They are **not** real industrial measurements.
+
+## 2. Where the data comes from
+
+The historical data are the public **Microsoft Azure "Predictive Maintenance Modeling Guide"** dataset (hourly telemetry, errors, maintenance and failures for 100 machines, 2015). `MachineX-schema/data/download.py` downloads the five CSV files from a public GitHub mirror and checks each one against a recorded SHA-256 checksum. The files are not stored in this repository; the scripts download them.
+
+The dataset is itself generated for teaching. MachineX reads its 100 machines as RICE & SHINE production equipment (see `MachineX-schema/docs/data-contract.md`). Results such as precision and recall therefore show agreement with the dataset's failure pattern, not performance in a real factory.
+
+If the download is blocked on your network, download the dataset "Microsoft Azure Predictive Maintenance" from Kaggle yourself, put the five files `PdM_machines.csv`, `PdM_telemetry.csv`, `PdM_errors.csv`, `PdM_maint.csv` and `PdM_failures.csv` into `MachineX-schema/data/raw/`, and run the ingestion step as below. The script checks the files and skips the download.
+
+## 3. Live online demonstration
+
+**https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/**
+
+* Works on a computer, tablet or smartphone, in light and dark theme. No installation and no account are needed to look around.
+* The online demonstration uses its own database on the server. Nothing you do there changes your local copy, and nothing you do locally changes the online demonstration.
+* Visitors are in **Public Demo — Read Only** mode (shown at the top right). Every page, chart, query form and report can be opened; buttons that would change shared records are disabled.
+* The online database was created before the immediate-alert trigger existed. Its alerts therefore come from the daily check-in; historical readings were not replayed into it. To see both alert systems side by side for machine 17, use the local demonstration database (step 7.7).
+
+## 4. Administrator access
+
+MachineX has two access modes:
+
+| | Public reader | Administrator |
+| --- | --- | --- |
+| Read every page, chart, report and query form | yes | yes |
+| Record the daily check-in tasks | no | yes |
+| Create and move work orders | no | yes |
+| Acknowledge, resolve or dismiss alerts | no | yes |
+| Create maintenance plans, generate extra scenarios | no | yes |
+
+All changes are checked twice: by the application (signed-in session, same-origin request, CSRF token) and by the database itself (constraints and triggers).
+
+### Local administrator demonstration account
+
+For **your own local installation** the group uses this demonstration account. It is **not** an Azure account, not an SSH account, and it does **not** work on the online demonstration; it only exists in the local authentication database you create in [step 7.8](#78-create-the-local-administrator-demonstration-account).
+
+| Username | Password |
+| --- | --- |
+| `hsbi` | `riceandshine` |
+
+The online demonstration has its own administrator accounts. Access for the professor is given personally by the group, not in this file.
+
+### How to sign in and work as administrator
+
+1. Click **Admin Login** at the top right of any page.
+2. Enter the username and the password, then click **Sign in**. The label changes to **● Administrator Mode**.
+3. **Work orders:** open **Work orders** in the sidebar. In **Create a work order** choose the machine (for example machine 17), a title, the request time and one of the **eligible technicians** (only technicians who cover the machine's plant are offered, as in Q7), then click **Create work order**. A machine page also has a **Create work order** button.
+4. **Change a work-order status:** open the work order and choose one of the offered next statuses (for example `planned → in_progress`). A status the database does not allow is refused, and the database's own message is shown.
+5. **Alerts:** open **Predictive maintenance**. *Record tasks* stores the morning's check-in findings as alerts; in **Recorded alerts** each alert has **Acknowledge**, **Resolve** and **Dismiss** buttons and can be turned into a work order.
+6. **Maintenance planning:** open **Maintenance planning**, choose a machine, a technician and a time, click **Check plan** (conflicts with other plans or with the technician's coverage are explained), then **Save plan**.
+7. Click **Logout** at the top right. The page is back in read-only mode, and any further change is refused by the server.
+
+The authentication data (password hashes, sessions) are kept in a separate file (`machinex-app-auth.db`) that is never committed to Git. Passwords are stored only as scrypt hashes.
+
+## 5. Technology stack
+
+Versions are the ones used and tested on this branch.
+
+| Technology | Version | What it does in MachineX |
+| --- | --- | --- |
+| Python | 3.12 or newer (tested with 3.12.10 and 3.14.5) | Ingestion, migrations, the Datasette plugin and the extended application's backend (standard library `http.server` and `sqlite3`, no web framework) |
+| SQLite | 3.50 (the version bundled with Python; tested with 3.50.4) | The whole database in one file |
+| SQL | SQLite dialect | Schema, constraints, triggers, the official queries `Q1`–`Q10`, migrations |
+| uv | 0.11 (tested with 0.11.16) | Installs Python packages from the lock file and runs the scripts |
+| Datasette | 0.65.6 (locked in `uv.lock`) | The official query interface: every official query as a web form |
+| DuckDB | Python package from `uv.lock` | Monthly report of Person 6 (`export.py`) |
+| HTML5, CSS, JavaScript (ES modules) | — | The extended application's frontend, no build step |
+| Apache ECharts | 5.5.1 | All charts (sensor analytics, OEE, risk, overview) |
+| three.js | r169 (0.169.0) | Interactive 3D factory |
+| Cytoscape.js | 3.30.2 | Supply network and entity-relationship diagram |
+| vis-timeline | 7.7.3 | Machine lifecycle timeline |
+| FullCalendar | 6.1.15 | Maintenance planning calendar |
+| Tabulator | 6.3.0 | Machine explorer table |
+| Python `unittest` | standard library | Team tests and backend tests |
+| Playwright for Python | latest, installed on demand by `uv` | Browser tests driving the locally installed Chrome |
+| Git and GitHub | — | Version control and review |
+| Microsoft Azure (Linux virtual machine), nginx, HTTPS (Let's Encrypt) | — | Hosting of the online demonstration; nginx forwards `/machinex/` to the application on the same machine |
+
+All JavaScript libraries are stored in `UI/frontend/vendor/` with their licences (see [`THIRD_PARTY.md`](THIRD_PARTY.md)). The application makes no request to any external site, CDN or font service.
+
+## 6. Database design
+
+### The team database (`MachineX-schema/schema.sql`, `seed.sql`)
+
+The team database built by `ingest.py` has **17 tables**, **2 triggers**, 4 named indexes (plus the automatic indexes of primary keys and `UNIQUE` constraints) and schema version 3 (`PRAGMA user_version`). Verified on a fresh build of this branch.
+
+| Group | Tables |
+| --- | --- |
+| Company (configured, RICE & SHINE story) | `plant`, `machine_type`, `plant_machine_type`, `product_series`, `plant_supply`, `machine`, `component`, `technician`, `technician_assignment` |
+| Historical source data | `telemetry` (876,100 readings), `error_event` (3,919), `failure_event` (761), `maintenance_event` (3,286) |
+| Rules, alerts and work | `alert_rule` (4 team rules from `seed.sql`), `alert`, `work_order` |
+| Data quality | `quarantine` (rows rejected during ingestion; 0 for the real data) |
+
+Design features:
+
+* **Primary keys** on every table, for example `machine(machine_id)`, `alert(alert_id)`.
+* **Foreign keys** with `PRAGMA foreign_keys = ON` on every connection, for example `telemetry.machine_id → machine`, `work_order.technician_id → technician`.
+* **Composite keys**: `technician_assignment(technician_id, plant_id)` and `plant_machine_type(plant_id, machine_type_id)` are many-to-many link tables; `telemetry` has a unique `(machine_id, ts)`, and `alert(telemetry_id, machine_id)` refers to `telemetry(telemetry_id, machine_id)`, so an alert can only point to a reading of its own machine.
+* **One-to-many**: plant → machines, machine → readings, errors, failures, maintenance events, alerts and work orders.
+* **Many-to-many**: technicians ↔ plants (`technician_assignment`), plants ↔ machine types (`plant_machine_type`), plants ↔ plants (`plant_supply`).
+* **`CHECK` constraints**: valid statuses and severities, non-negative values, a work order that is `done` needs a resolution note, a later status needs a timestamp not before the request.
+* **Triggers** (team): `trg_telemetry_check_alert_rules` (Aron, T-15: opens alerts from readings) and `trg_work_order_status_transitions` (T-14: only legal work-order moves).
+* **Indexes**: the query index for Q1 in `indexes.sql` (with a measured query plan in `docs/benchmarks/`), and the partial unique index that allows one active alert per machine and rule.
+* **Bound parameters everywhere**: every query that takes input uses `:name` or `?`; no value is ever formatted into SQL (tested in `tests/test_injection.py`).
+* **Normalisation**: each fact is stored once (machine types, plants, technicians and rules in their own tables, events refer to them by key); derived values are calculated by queries, not stored.
+
+### The extended application's tables (optional extension, migrations 004–008)
+
+The extended application works on **its own copy** of the team database and adds migrations in `MachineX-schema/migrations/`. They are a local proposal for group review; `schema.sql` is not changed by them.
+
+| Migration | What it adds |
+| --- | --- |
+| `004_industrial_extension.sql` | Tables for layout, machine states, stop episodes, production counts, shift patterns, scenarios, maintenance plans, daily sensor statistics and data provenance, with their own triggers (no overlapping states, production only while running, …) |
+| `005_story_alignment.sql` | The approved plant and technician names, plant locations, cycle-time specifications |
+| `006_work_order_transitions.sql` | Makes sure the team's work-order trigger is present in an older database |
+| `007_alert_evaluation_mode.sql` | `alert_rule.evaluation_mode`: which alert system evaluates a rule |
+| `008_alert_source_aware_uniqueness.sql` | One active alert per machine, rule **and source**; an alert's source can never change |
+
+After migrations 004–008 the extended application's database has **38 tables** (the 17 team tables plus 21 extension tables, including `schema_migration`), **14 triggers** (the 2 team triggers, 11 extension triggers and `trg_alert_source_is_permanent`), 22 named indexes and schema version **8**. In the team's trigger, migration 007 adds exactly one condition (the evaluation mode); everything else is the trigger from `schema.sql`, unchanged. Verified on a fresh build of this branch.
+
+`UI/backend/industrial/migrate.py` applies each migration in a transaction, compares a fingerprint of every original table before and after, runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, and records the step in `schema_migration`. Each step has a rollback (`--v8-rollback`, `--v7-rollback`, `--team-alert-rules-rollback`). The ER diagram is shown in the application (**Database analytics → Schema & integrity**) and in [`docs/industrial-intelligence/schema-er.md`](docs/industrial-intelligence/schema-er.md).
+
+## 7. Run MachineX on your own computer
+
+These steps start from nothing and need neither the online server nor any file outside this repository. Commands are for **Windows PowerShell**; on macOS or Linux use the same commands in a terminal (paths with `/`).
+
+### 7.1 Prerequisites
+
+* **Git**: https://git-scm.com/downloads
+* **uv** (installs the right Python by itself if needed). Windows PowerShell:
+
+  ```powershell
+  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+  ```
+
+  macOS or Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`. Close and reopen the terminal, then check with `uv --version`.
+* **Python 3.12 or newer**. If none is installed, `uv` downloads one automatically in step 7.3.
+* About **1 GB of free disk space** and an internet connection for the first data download (about 80 MB).
+* For the browser tests only: Google Chrome.
+
+### 7.2 Clone the repository and open the project
+
+```powershell
+git clone --branch feature/alert-trigger-interface-integration https://github.com/Emannual20/Databases-Final-Project-Repository.git
+cd Databases-Final-Project-Repository
 ```
+
+If you cloned earlier, switch to the branch instead: `git fetch origin` then `git switch feature/alert-trigger-interface-integration`.
+
+### 7.3 Install the Python packages
+
+```powershell
+cd MachineX-schema
 uv sync
+```
+
+### 7.4 Download the data and build the team database
+
+```powershell
 uv run python ingest.py
+```
+
+This downloads the five CSV files (first run only), checks their checksums, creates `machinex.db` from `schema.sql` and `seed.sql`, loads 876,100 readings and builds the query index. It takes about one minute and reports 0 quarantined rows. Running it again inserts 0 rows; `uv run python ingest.py --rebuild` starts over.
+
+### 7.5 Run the official Datasette interface
+
+```powershell
 uv run python serve.py --open
 ```
 
-## Project structure
+Your browser opens **http://127.0.0.1:8001/** already signed in (`--open` uses a one-time sign-in link, so this browser may also create work orders; any other browser can only read). Open **Q1**, enter `as_of` = `2015-03-31 06:00:00` and leave `plant` empty: Machining Centre 3 in Gütersloh (machine 17) comes first. Work orders are under **Menu → Work orders**. Stop the server with **Ctrl+C**.
 
-- `MachineX-schema/` — the project, in the course layout (Module 7, Appendix C): `schema.sql`, `ingest.py`, `queries.sql`, `serve.py`, `tests/` and `docs/`.
-- `UI/` — the extended MachineX web application (Isa, built on Rayan's predictive maintenance app): a local Python backend on `127.0.0.1` and a browser frontend. It works on its own copy of the team database; see [`docs/industrial-intelligence/README.md`](docs/industrial-intelligence/README.md) for how to run it.
-- `docs/` — documentation for the extended application (`industrial-intelligence/`, `interface/`).
-- `tools/` — browser tests, documentation generator and performance measurements for the extended application.
-- `THIRD_PARTY.md` — licences of the JavaScript libraries bundled in `UI/frontend/vendor/`.
-- `.gitignore` — keeps built databases, downloaded data, caches and secrets out of Git. The scripts rebuild them.
+### 7.6 Prepare the extended application's own database
 
-## Collaborators
+The extended application never changes `machinex.db`. It works on a copy, `machinex-app.db`, in the repository folder. From the repository folder:
 
-- [@Emannual20](https://github.com/Emannual20)
-- [@isa-babayev-ibabayev](https://github.com/isa-babayev-ibabayev)
-- [@jmanuel08](https://github.com/jmanuel08)
+```powershell
+cd ..
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --source MachineX-schema/machinex.db --db machinex-app.db --v5
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --db machinex-app.db --v6
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --db machinex-app.db --v7
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --db machinex-app.db --v8
+```
+
+Run them in this order. `--v5` copies the team database and adds the extension tables and three default scenarios (a few minutes; it refuses to overwrite an existing file). `--v6`, `--v7` and `--v8` each print what they changed. To start again, delete `machinex-app.db` and repeat this step.
+
+### 7.7 Prepare an independent demonstration database (recommended)
+
+`machinex-app.db` contains no alerts yet: the readings were loaded before any alert existed, and the daily check-in only records tasks when an administrator asks for it. For a demonstration, make a second, independent copy in which both alert systems have worked on the genuine week before 31 March 2015:
+
+```powershell
+uv run --project MachineX-schema python tools/demo/coexistence_demo_db.py --source machinex-app.db --out machinex-demo.db --source-aware --record-tasks
+```
+
+The script copies `machinex-app.db` to the new file `machinex-demo.db` (it never changes the source and refuses to overwrite an existing file), replays the genuine readings of 24–31 March through Aron's trigger (the readings stay identical, checked by SHA-256) and runs the 31 March check-in. Machine 17 then has the two `VIB_BASELINE_30` alerts described in section 9 (#81 from the trigger, #120 from the check-in). To start the demonstration again, delete `machinex-demo.db` and repeat this command.
+
+### 7.8 Create the local administrator demonstration account
+
+The password prompt needs a real terminal (PowerShell, Windows Terminal or cmd). Each database has its own account file, `<database name>-auth.db`, next to it. For the demonstration database:
+
+```powershell
+uv run --project MachineX-schema python UI/backend/admin_cli.py --auth-db machinex-demo-auth.db set-password hsbi
+```
+
+Type `riceandshine` when asked, twice (nothing is shown while you type). The account exists only in `machinex-demo-auth.db`, a local file that Git ignores. For `machinex-app.db` use `--auth-db machinex-app-auth.db` instead. With the same `--auth-db` option, `list` lists the accounts and `delete hsbi` removes the account.
+
+### 7.9 Start the extended application
+
+```powershell
+uv run --project MachineX-schema python UI/backend/app.py --port 8014 --db machinex-demo.db
+```
+
+Open **http://127.0.0.1:8014/**. Click **Admin Login** and sign in as `hsbi` to make changes. Stop the application with **Ctrl+C** in its terminal; start it again with the same command (the database keeps everything you recorded). To use the clean database instead, start it with `--db machinex-app.db`.
+
+**Later, to start everything again** (each server in its own terminal, from the `Databases-Final-Project-Repository` folder):
+
+```powershell
+cd MachineX-schema; uv run python serve.py --open                                           # official interface, http://127.0.0.1:8001/
+uv run --project MachineX-schema python UI/backend/app.py --port 8014 --db machinex-demo.db   # extended application, http://127.0.0.1:8014/
+```
+
+### 7.10 Troubleshooting
+
+| Problem | Solution |
+| --- | --- |
+| `uv` is not recognised | Close and reopen the terminal after installing uv, or run `$env:Path = "$env:USERPROFILE\.local\bin;$env:Path"` |
+| The download fails (proxy, firewall) | Download the five CSV files from Kaggle (section 2), put them in `MachineX-schema/data/raw/`, run `uv run python ingest.py` again |
+| `machinex.db not found` | Run step 7.4 in the `MachineX-schema` folder first |
+| `--v5` or the demonstration script says the target exists | Delete `machinex-app.db` or `machinex-demo.db` (and its `-auth.db` file), then repeat the step |
+| `Address already in use` / port busy | Another server uses the port: stop it, or choose another port, for example `--port 8015` (Datasette: `uv run python serve.py --open --port 8002`) |
+| `admin_cli.py` says `Refusing: run this in an interactive terminal`, or waits without showing a prompt | Run it in PowerShell, Windows Terminal or cmd, not in an IDE output window or Git Bash (in Git Bash, put `winpty` in front of the command) |
+| The page is empty or shows old content | Reload with Ctrl+F5 |
+| PowerShell blocks scripts | The commands above do not need script execution; only the uv installer uses `-ExecutionPolicy ByPass` |
+
+## 8. How to use MachineX (demonstration guide)
+
+Start the extended application on the demonstration database (7.9) or open the online demonstration. Machine 17 (Machining Centre 3, Gütersloh) is the best example: it fails on the morning of 1 April 2015.
+
+1. **Management overview** (sidebar, first entry): plants, machines, open tasks, alerts and risk at a glance.
+2. **Choose a factory and a machine** in the context bar at the top: *Factory* = Gütersloh, *Machine* = 17. The selection is shared by every module.
+3. **Change the historical report date**: set the *as of* day to `2015-03-31`. Every module shows what was known at 06:00 that morning; nothing later is used.
+4. **Sensor analytics**: the readings of machine 17, its 24-hour average and its 7-day baseline; vibration is clearly above its normal level.
+5. **Thresholds**: on the machine page (`#/machine/17`), section *Sensor operating ranges and anomaly thresholds*, see each rule's boundary, the current value and its status.
+6. **Compare the two alert systems**: open **Predictive maintenance**. *Immediate telemetry alerts* come from the database trigger, *historical predictive alerts* from the daily check-in. On the local demonstration database, machine 17 has one of each for `VIB_BASELINE_30` (section 9).
+7. **2D and 3D factory**: **Factory map & check-in** → Gütersloh shows the floor plan; machine 17 is red ("Maint."). **3D factory** shows the same plant in 3D; click a machine to open its panel.
+8. **Machine history**: **Machine lifecycle** shows readings, errors, failures, maintenance and work orders of machine 17 on a timeline.
+9. **Official query forms**: **Database analytics → Official query forms** runs the same ten queries as the Datasette interface, with the same input checks. Try Q1 with `2015-03-31 06:00:00`, then a wrong date such as `2015-02-30 06:00:00`: a clear message, no table.
+10. **Create a work order** (administrator): see section 4; choose machine 17 and one of the eligible technicians (Q7 lists the same ones).
+11. **Change the work-order status** (administrator): `requested → planned → in_progress → done → closed`.
+12. **See the database refuse an illegal operation**: try to move a `closed` work order back to `in_progress`, or to assign a technician from another plant. The database refuses and its message is shown; nothing is saved.
+13. **Maintenance planning**: the calendar of plans and maintenance events; create a plan as administrator.
+14. **Historical and Simulation mode**: the switch in the context bar. *Historical* shows only the dataset; *Simulation* adds one generated scenario's machine states and production, marked *Sim*.
+15. **OEE** (**Machine states & OEE**, Simulation mode): Overall Equipment Effectiveness = Availability × Performance × Quality, computed from the simulated states and production counts. For example 84.4 % × 90.0 % × 97.4 % = 74.0 %.
+16. **ER diagram**: **Database analytics** (tab *Schema & integrity*) shows the entity-relationship diagram of every table and foreign key of the current database; *Original 17 tables only* hides the extension.
+17. **Classic list view**: the original list of machines and tasks (Rayan's first interface).
+
+## 9. The two alert systems
+
+MachineX has two independent alert systems. Both use the rules in `alert_rule` and write to the `alert` table.
+
+| | Aron's immediate telemetry alerts | Rayan's historical predictive maintenance |
+| --- | --- | --- |
+| Where | Database trigger `trg_telemetry_check_alert_rules` (T-15) | Daily check-in, `UI/backend/predictive.py`, recorded with *Record tasks* |
+| When | The moment a reading is inserted | Each morning at 06:00 (the chosen *as of* day) |
+| What is compared | One reading against an absolute limit or against the machine's 7-day average | The average of the last 24 hours against the machine's previous 7 days |
+| Good for | Sudden, dangerous values | Slow wear that single readings do not show |
+| Alert source | `alert.telemetry_id` = the reading | `alert.telemetry_id` is empty |
+
+**How they stay independent.**
+
+* **Migration 007** adds `alert_rule.evaluation_mode`: `reading` (trigger only), `daily_average` (check-in only) or `both`. Absolute limits are `reading`; the check-in's drift rules are `daily_average`; the team's `VIB_BASELINE_30` stays `both`, as the team decided (T-13, 6 Dec). No threshold was changed.
+* **Migration 008** replaces the index "one active alert per machine and rule" by **one active alert per machine, rule and source**, `UNIQUE (machine_id, alert_rule_id, telemetry_id IS NULL) WHERE status IN ('open','acknowledged')`. So each system can have its own active alert for the same machine and rule, while a second active alert **within** one system is refused by the database.
+* A trigger, `trg_alert_source_is_permanent`, refuses any change of an alert's source, so one system can never adopt the other system's alert.
+* Each system manages only its own alerts: the check-in closes only check-in alerts, and resolving one alert never resolves its counterpart.
+* The dashboard counts alerts and affected machines separately ("2 active · 1 machine").
+
+**Example: machine 17, `VIB_BASELINE_30`.** On 27 March 2015 at 21:00 one reading of machine 17 was 30.2 % above its 7-day average, so the trigger opened an immediate alert. On 31 March at 06:00 the 24-hour average was 31.9 % above the previous week, so the check-in opened a predictive alert. Both are active at the same time, each with its own status. Further abnormal readings or pressing *Record tasks* again do not create duplicates. Two alerts here are two ways of detecting what may be one physical problem, so one work order can cover both.
+
+**Vibration threshold: pending group confirmation.** Three different values exist in the project's history:
+
+| Source | Rule |
+| --- | --- |
+| Rayan's original check-in (`predictive.py`) | `VIBRATION_DRIFT`, +15 % (switched off by the team decision below, kept in the code) |
+| Trello card T-13 | `VIB_BASELINE_20`, +20 %, plus an error-count rule `ERR_COUNT_3` |
+| Merged `seed.sql` (Aron) and the team decision of 6 Dec | `VIB_BASELINE_30`, +30 %: **the value currently used** |
+
+MachineX keeps the merged +30 % unchanged. Which value is final is **pending group confirmation**.
+
+Details: [`docs/SOURCE-AWARE-ALERT-INTEGRATION-REPORT.md`](docs/SOURCE-AWARE-ALERT-INTEGRATION-REPORT.md) and [`docs/ALERT-SYSTEM-COEXISTENCE-REPORT.md`](docs/ALERT-SYSTEM-COEXISTENCE-REPORT.md).
+
+## 10. Testing
+
+Run from the repository folder after step 7.6:
+
+```powershell
+cd MachineX-schema; uv run python -m unittest discover -s tests; cd ..
+$env:MACHINEX_DEV_DB = "$PWD\machinex-app.db"
+uv run --project MachineX-schema python -m unittest discover -s UI/backend/tests
+uv run --no-project --with playwright python tools/e2e/test_e2e.py
+```
+
+(On macOS or Linux: `export MACHINEX_DEV_DB="$PWD/machinex-app.db"`.)
+
+Results on 12 December 2026, on a fresh clone of this branch following section 7 exactly (data downloaded, `machinex-app.db` built with `--v5` … `--v8`):
+
+| Suite | Command (above) | Ran | Passed | Failed | Skipped |
+| --- | --- | --- | --- | --- | --- |
+| Team: schema, triggers, pipeline, queries, injection, Datasette interface | line 1 | 154 | 154 | 0 | 0 |
+| Extended application backend | line 3 | 268 | 267 | 0 | 1 |
+| Browser tests (Playwright, headless Chrome) | line 4 | 15 | 15 | 0 | 0 |
+| **Total** | | **437** | **436** | **0** | **1** |
+
+**The skipped test** (`test_devdb.test_source_history_identical_to_pre_alignment_backup`) compares the database with the backup taken just before migration 005 renamed the plants and technicians in an existing v4 database. Only a computer that performed that upgrade has the backup; a fresh installation never was at v4, so the test cannot run there. It is skipped, not counted as passed. It was run separately against such a backup and passed.
+
+Some tests need a full database: point `MACHINEX_DEV_DB` at `machinex-app.db` as shown. The browser tests start their own server on a temporary copy of that database and a free port, and fail on any request to a site other than `127.0.0.1`. The team suite needs no download (it uses small fixtures).
+
+Also checked by hand on the same clone: `serve.py` with all ten official query forms (HTML page and JSON), the JSON and CSV endpoints with invalid dates, unknown plants and unknown machines (HTTP 400 with the form's message) and with valid and legitimately empty queries (unchanged results), the demonstration database of step 7.7 (machine 17's two alerts #81 and #120), and sign-in and sign-out of the local `hsbi` account on the application of step 7.9.
+
+## 11. Limitations and decisions still open
+
+* **Vibration threshold** (+30 % merged vs +20 % and `ERR_COUNT_3` on Trello T-13): pending group confirmation, see section 9.
+* **Migrations 004–008** are a proposal of the extended application. The group has not yet decided whether they become part of the team schema; `schema.sql` is unchanged.
+* **Simulated data**: machine states, stop episodes, production counts and OEE are generated from documented assumptions, not measured. The historical dataset is itself a public teaching dataset.
+* **Online demonstration**: it runs on a small shared virtual machine. Its database was created before the immediate-alert trigger existed, so its alerts come from the daily check-in; historical readings were not replayed into it to create demonstration alerts.
+* **Group documentation**: `docs/benchmarks/index-proof.md` (Person 4) is still missing (its content is in `evaluation.md`), and the AI-use log entries marked *DRAFT* are waiting for their authors to confirm them.
+
+## 12. Project structure and further documentation
+
+| Path | Contents |
+| --- | --- |
+| [`MachineX-schema/`](MachineX-schema/) | The team project in the course layout: `schema.sql`, `seed.sql`, `ingest.py`, `queries.sql`, `serve.py`, tests and documentation. Start with its [README](MachineX-schema/README.md) |
+| `MachineX-schema/migrations/` | Migrations 004–008 of the extended application |
+| [`UI/`](UI/) | The extended application: `backend/` (Python standard library server, `industrial/` modules, tests) and `frontend/` (HTML, CSS, JavaScript, vendored libraries) |
+| [`docs/`](docs/) | Alert integration reports, [extended application documentation](docs/industrial-intelligence/README.md) (methodology, API, performance, security), interface documentation |
+| `tools/` | Browser tests, documentation generator and performance measurements |
+| [`THIRD_PARTY.md`](THIRD_PARTY.md) | Licences of the bundled JavaScript libraries |
+
+Team documents: [story](MachineX-schema/docs/story.md) · [case brief](MachineX-schema/docs/case-brief.md) · [charter](MachineX-schema/docs/charter.md) · [requirements](MachineX-schema/docs/requirements.md) · [backlog](MachineX-schema/docs/backlog.md) · [team and roles](MachineX-schema/docs/team.md) · [AI-use log](MachineX-schema/docs/ai-log.md).
+
+Built databases (`*.db`), downloaded data, authentication files and private server configuration are never committed (see `.gitignore`).
+
+## 13. Group members
+
+| Full name | GitHub account |
+| --- | --- |
+| Sebastian Soon | [@Emannual20](https://github.com/Emannual20) |
+| Isa Babayev | [@isa-babayev-ibabayev](https://github.com/isa-babayev-ibabayev) |
+| Jomarie Chris Manuel | [@jmanuel08](https://github.com/jmanuel08) |
+| Sanjay Pachan Maheshwari | [@yajnas-crpto](https://github.com/yajnas-crpto) |
+| Slassi Rayan | [@rayansls](https://github.com/rayansls) |
+| Myo Min Lin | [@mmlin801597](https://github.com/mmlin801597) |
+| Aron Grudaj | [@AronGrudaj](https://github.com/AronGrudaj) |
+| Jonathan Behring | [@Jonathan-T-B](https://github.com/Jonathan-T-B) |
+
+Individual portfolio repositories:
+
+* Slassi Rayan: https://github.com/rayansls/Databases
+* Myo Min Lin: https://github.com/mmlin801597/databases-portfolio
+* Aron Grudaj: https://github.com/AronGrudaj/Databases-Portfolio
+* Jomarie Chris Manuel: https://github.com/jmanuel08/database-jomportfolio
+* Jonathan Behring: https://github.com/Jonathan-T-B/databasesclass
+
+Roles, ownership and the confirmed contribution log are in [`MachineX-schema/docs/team.md`](MachineX-schema/docs/team.md); the use of AI tools is recorded in [`MachineX-schema/docs/ai-log.md`](MachineX-schema/docs/ai-log.md).
