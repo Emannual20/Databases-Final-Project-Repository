@@ -173,7 +173,14 @@ class DevDatabaseTest(unittest.TestCase):
         nxt = operations.api_reliability(self.conn, {"as_of": "2015-04-07", "period": "7d", "scenario": "1", "plant": "2"})
         self.assertGreaterEqual(nxt["simulation"]["failed_components"], 1)    # counted in the next window
 
-    @unittest.skipUnless(PRE_ALIGNMENT_DB.is_file(), "pre-alignment backup not present")
+    # Compares the database with the backup taken just before migration 005
+    # (story names) was applied to an existing v4 database. Only a machine that
+    # upgraded such a database has that backup; a fresh install never was at v4,
+    # so this one test is skipped there. It is not removed: it is the evidence
+    # that 005 changed nothing but the approved names.
+    @unittest.skipUnless(PRE_ALIGNMENT_DB.is_file(),
+                         "no machinex-dev-pre-alignment.db next to the development database "
+                         "(only exists where a v4 database was upgraded by migration 005)")
     def test_source_history_identical_to_pre_alignment_backup(self):
         from industrial.migrate import fingerprint
         old = sqlite3.connect(f"{PRE_ALIGNMENT_DB.resolve().as_uri()}?mode=ro", uri=True)
