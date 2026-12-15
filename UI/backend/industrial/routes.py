@@ -7,7 +7,7 @@ never modify the database even if a handler had a bug.
 import re
 
 from .common import as_of_from, cached, int_arg, machine_or_404, scenario_from, BadRequest
-from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries, alerts, alert_lifecycle
+from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries, alerts, alert_lifecycle, technician_tasks
 
 
 def _risk_overview(conn, req):
@@ -79,7 +79,13 @@ ROUTES = [
     ("POST", r"^/api/work-orders$", work_orders.api_create, True,
      "ADMIN: create a work order in status requested (machine_id, title, description, request_source, alert_id, technician_id, requested_ts)"),
     ("POST", r"^/api/work-orders/(\d+)/status$", work_orders.api_change_status, True,
-     "ADMIN: change the status; the trigger and CHECK constraints decide (status, event_ts, technician_id, technician_note)"),
+     "ADMIN, or the ASSIGNED TECHNICIAN for their own work order (planned to themselves, in progress, waiting for parts, done): "
+     "change the status; the trigger and CHECK constraints decide (status, event_ts, technician_id, technician_note)"),
+    ("GET", r"^/api/technician/check-in$", technician_tasks.api_check_in, False,
+     "SIGNED-IN TECHNICIAN (own tasks only) or ADMIN (technician_id): the work orders assigned to the technician that are open "
+     "at 06:00 of the morning, with machine, alert, evidence and required action (date, technician_id)"),
+    ("GET", r"^/api/technician/workload$", technician_tasks.api_workload, False,
+     "ADMIN: every technician's number of open assigned work orders on that morning (date)"),
     ("GET", r"^/api/analytics/overview$", lambda c, r: analytics.api_overview(c, r.query), False,
      "Management dashboard KPIs and charts (as_of, period, plant, model, scenario)"),
     ("GET", r"^/api/machines$", lambda c, r: analytics.api_machine_list(c, r.query), False,

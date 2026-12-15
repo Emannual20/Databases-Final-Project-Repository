@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .common import BadRequest, NotFound
+from .technician_tasks import Forbidden
 
 SQL_FILE = Path(__file__).resolve().parents[3] / "MachineX-schema" / "work_orders.sql"
 STATUS_TRIGGER = "trg_work_order_status_transitions"
@@ -174,7 +175,7 @@ def _run(conn, fn):
             result = fn(conn)
             conn.execute("COMMIT")
             return result
-        except Rejected:
+        except (Rejected, NotYours):
             conn.execute("ROLLBACK")
             raise
         except sqlite3.Error as e:
@@ -329,6 +330,31 @@ def api_create(conn, req):
             "message": f"Work order #{wid} was created with status requested."}
 
 
+# What a signed-in technician may do with a work order assigned to them (group feedback, local proposal).
+# Assigning work to someone else and the final sign-off (closed) stay with the administrator. The trigger and
+# the CHECK constraints still decide whether a move is legal: a technician sees the same database errors.
+TECHNICIAN_TARGETS = ("planned", "in_progress", "waiting_parts", "done")
+
+
+class NotYours(Forbidden):
+    """403: a technician acting on a work order that is not assigned to them, or a move reserved to administrators."""
+
+
+def _technician_guard(req, before, target, body):
+    """Called inside the write transaction, on the row as it is now (no time-of-check gap)."""
+    if getattr(req, "role", None) != "technician":
+        return
+    if before["technician_id"] != req.technician_id:
+        raise NotYours(f"Work order #{before['work_order_id']} is not assigned to you. A technician can only change "
+                       "the status of their own work orders.")
+    if target not in TECHNICIAN_TARGETS:
+        raise NotYours(f"Moving a work order to {target} is reserved to an administrator (sign-off). "
+                       f"A technician can move their own work orders to: {', '.join(TECHNICIAN_TARGETS)}.")
+    other = body.get("technician_id")
+    if other not in (None, "") and str(other).strip() != str(req.technician_id):
+        raise NotYours("A technician cannot assign a work order to someone else.")
+
+
 def api_change_status(conn, req):
     wid, b = req.args[0], req.body
     target = b.get("status") if isinstance(b.get("status"), str) else ""
@@ -338,8 +364,12 @@ def api_change_status(conn, req):
     def write(c):
         before = rows(c, SQL["wo2_work_order"], {"work_order_id": wid})
         if not before:
+            if getattr(req, "role", None) == "technician":       # same answer as "not yours": no probing of ids
+                raise NotYours(f"Work order #{wid} is not assigned to you. A technician can only change the status "
+                               "of their own work orders.")
             raise Rejected(f"No work order exists with ID {wid}.")
         before = before[0]
+        _technician_guard(req, before, target, b)
         if target == before["status"]:
             raise Rejected(f"The work order is already {target}.", field="status")
         params = {"work_order_id": wid}

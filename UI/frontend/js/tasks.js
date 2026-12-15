@@ -118,7 +118,7 @@ export function taskCardHTML(t, { showMachine = true } = {}) {
           <p class="task-label">Prepare</p>
           <ul class="task-prepare">${t.prepare.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
           <p class="task-meta">
-            ${t.technician ? `👷 ${esc(t.technician.name)} <span class="hint">(${esc(t.technician.specialty)})</span>` : "👷 no technician covers this plant"}
+            ${t.technician ? `<span title="Computed from plant coverage and specialty. A recommendation, not an assignment: assign work with a work order or a plan.">👷 Suggested: ${esc(t.technician.name)} <span class="hint">(${esc(t.technician.specialty)}; recommendation, not assigned)</span></span>` : "👷 no technician covers this plant"}
             ${t.carried_over ? ` · <span class="carried">open since ${esc(t.raised.slice(0, 10))}</span>` : ""}
           </p>` : `<p class="task-meta hint">${esc(CLOSED_TEXT[t.state])}</p>`}
       </div>

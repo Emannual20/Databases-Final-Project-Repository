@@ -1,7 +1,8 @@
 // Machine page: one machine across all modules, in tabs.
 //   #/machine/<id>            overview (Rayan's machine panel, bounded by as_of)
 //   #/machine/<id>/sensors    sensor analytics
-//   #/machine/<id>/lifecycle  lifecycle timeline
+//   (#/machine/<id>/lifecycle was removed from the interface after the group's review; main.js redirects
+//    it to #/machine/<id>, whose overview keeps the recent errors, failures and replacements.)
 //   #/machine/<id>/risk       risk explanation
 //   #/machine/<id>/states     simulated state timeline (Simulation mode)
 import { getCtx, setCtx, isSim } from "../context.js";
@@ -12,7 +13,7 @@ import { esc, errorBlock, loadingBlock } from "../components.js";
 import { loadThresholds } from "../thresholds.js";
 import { loadAlertRegister } from "../alerts.js";
 
-const TABS = [["", "Overview"], ["sensors", "Sensor analytics"], ["lifecycle", "Lifecycle"], ["risk", "Risk"], ["states", "States & OEE"]];
+const TABS = [["", "Overview"], ["sensors", "Sensor analytics"], ["risk", "Risk"], ["states", "States & OEE"]];
 
 export async function render(root, { params, signal }) {
   const id = Number(params[0]);
@@ -35,7 +36,6 @@ export async function render(root, { params, signal }) {
     const s = await import("./sensors.js");
     return s.sensorWorkspace(host.querySelector("#mt-s"), id, { signal, root: host });
   }
-  if (tab === "lifecycle") return (await import("./lifecycle.js")).lifecycleWorkspace(host, id, { signal });
   if (tab === "risk") {
     host.innerHTML = `<div class="grid g2"><section class="panel" id="r-detail"><div class="panel-head"><h3>Risk explanation</h3></div><div class="panel-body"></div></section></div>`;
     return riskTab(host, id, signal);

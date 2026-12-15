@@ -1,32 +1,41 @@
-// Public demo mode and administrator sign-in.
+// Public demo mode, administrator sign-in and technician sign-in.
 //
-// Public visitors (the default) can explore everything; controls that would
+// Public visitors (the default) can explore the analytics; controls that would
 // change shared records carry data-admin="<explanation>" and are disabled
-// here, with the explanation as their tooltip. The server enforces the same
-// rule on every write (401/403), so this is only the visible half.
+// here, with the explanation as their tooltip. A technician account (bound to
+// one technician row by its technician_id on the server) sees its own
+// assigned tasks; a control a technician may use on their own record carries
+// data-tech-ok as well. The server enforces every rule on every request
+// (401/403), so this is only the visible half.
 //
 // The session lives in an HttpOnly cookie the page cannot read. The CSRF
 // token is kept in memory only (never localStorage) and sent as X-CSRF-Token.
 import { API } from "./api-base.js";
 
-const state = { mode: "public", username: null, csrf: null, loaded: false };
+const state = { mode: "public", username: null, csrf: null, technician: null, loaded: false };
 const listeners = new Set();
 
 export const isAdmin = () => state.mode === "admin";
+export const isTechnician = () => state.mode === "technician";
+export const isStaff = () => state.mode === "admin" || state.mode === "technician";
+export const technician = () => state.technician;          // { technician_id, full_name, specialty } or null
 export const csrfToken = () => state.csrf;
 export const onAuth = (fn) => listeners.add(fn);
 
 function set(s, { quiet = false } = {}) {
-  const before = state.mode;
-  state.mode = s.authenticated ? "admin" : "public";
+  const before = `${state.mode}:${state.username}`;
+  state.mode = s.authenticated ? (s.role === "technician" ? "technician" : "admin") : "public";
   state.username = s.authenticated ? s.username : null;
   state.csrf = s.authenticated ? s.csrf_token : null;
+  state.technician = s.authenticated && s.role === "technician" ? s.technician : null;
   state.loaded = true;
   document.body.classList.toggle("mx-public", state.mode === "public");
   document.body.classList.toggle("mx-admin", state.mode === "admin");
+  document.body.classList.toggle("mx-technician", state.mode === "technician");
+  document.body.classList.toggle("mx-staff", state.mode !== "public");
   gate(document);
   renderSlots();
-  if (!quiet && before !== state.mode) listeners.forEach((fn) => fn(state));
+  if (!quiet && before !== `${state.mode}:${state.username}`) listeners.forEach((fn) => fn(state));
 }
 
 async function call(path, body) {
@@ -44,9 +53,9 @@ export async function loadSession() {
 
 // Called by api.js when the server says the session is gone (expired, revoked).
 export function sessionLost() {
-  if (state.mode === "admin") {
+  if (state.mode !== "public") {
     set({ authenticated: false });
-    showToast("Your administrator session has ended. You are back in the public read-only demo.", true);
+    showToast("Your session has ended. You are back in the public read-only demo.", true);
   }
 }
 
@@ -58,9 +67,9 @@ async function logout() {
 
 // ---- gating ---------------------------------------------------------------
 function gate(root) {
-  const admin = isAdmin();
   root.querySelectorAll?.("[data-admin]").forEach((el) => {
-    if (!admin) {
+    const allowed = isAdmin() || (isTechnician() && el.hasAttribute("data-tech-ok"));
+    if (!allowed) {
       if (!el.disabled) { el.disabled = true; el.dataset.adminLocked = "1"; }
       el.title = el.dataset.admin;
       el.setAttribute("aria-disabled", "true");
@@ -90,16 +99,18 @@ export function authSlotHTML() {
   return `<span class="auth-slot" id="auth-slot">${slotInner()}</span>`;
 }
 
-function slotInner() {
-  return isAdmin()
-    ? `<span class="auth-chip admin" title="Signed in as ${escapeHTML(state.username)}">● Administrator Mode</span>
-       <button class="btn small" type="button" data-auth="logout">Logout</button>`
-    : `<span class="auth-chip public" title="Anyone with the link can explore MachineX. Changing shared records needs an administrator.">Public Demo — Read Only</span>
-       <button class="btn small" type="button" data-auth="login">Admin Login</button>`;
+function slotInner({ compact = false } = {}) {
+  if (isAdmin()) return `<span class="auth-chip admin" title="Signed in as ${escapeHTML(state.username)}">● ${compact ? "Admin" : "Administrator Mode"}</span>
+       <button class="btn small" type="button" data-auth="logout">Logout</button>`;
+  if (isTechnician()) return `<span class="auth-chip tech" title="Signed in as ${escapeHTML(state.username)} (technician #${escapeHTML(state.technician?.technician_id)})">● ${
+         compact ? "" : "Technician: "}${escapeHTML(state.technician?.full_name || state.username)}</span>
+       <button class="btn small" type="button" data-auth="logout">Logout</button>`;
+  return `${compact ? "" : `<span class="auth-chip public" title="Anyone with the link can explore MachineX. Changing shared records needs a signed-in administrator; technicians sign in for their own tasks.">Public Demo — Read Only</span>`}
+       <button class="btn small" type="button" data-auth="login">Sign in</button>`;
 }
 
 function renderSlots() {
-  document.querySelectorAll("#auth-slot").forEach((el) => { el.innerHTML = slotInner(); });
+  document.querySelectorAll(".auth-slot").forEach((el) => { el.innerHTML = slotInner({ compact: el.classList.contains("compact") }); });
 }
 
 document.addEventListener("click", (e) => {
@@ -118,8 +129,9 @@ function openLogin() {
     dlg.className = "login-dialog";
     dlg.innerHTML = `
       <form id="login-form" novalidate>
-        <h2>Administrator sign-in</h2>
-        <p class="hint">Only needed to change shared records (tasks, inspections, plans, scenarios). Everything else is open to everyone.</p>
+        <h2>Sign in</h2>
+        <p class="hint">For administrators (change shared records) and technicians (your own daily check-in and work orders).
+          Exploring the factories and analytics needs no account.</p>
         <label class="ctx-field"><span>Username</span><input name="username" autocomplete="username" required maxlength="64" spellcheck="false"></label>
         <label class="ctx-field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
         <div class="login-msg" role="alert" aria-live="assertive"></div>
@@ -141,7 +153,9 @@ function openLogin() {
         if (!r.ok) { msg.textContent = r.data.error || "Sign-in failed."; return; }
         dlg.close();
         set(r.data);
-        showToast("Administrator Mode: changes you make are saved for everyone.");
+        showToast(r.data.role === "technician"
+          ? `Signed in as ${r.data.technician?.full_name || r.data.username}: your daily check-in shows the work assigned to you.`
+          : "Administrator Mode: changes you make are saved for everyone.");
       } catch {
         msg.textContent = "The server could not be reached.";
       } finally { go.disabled = false; }

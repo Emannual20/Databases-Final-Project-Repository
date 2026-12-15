@@ -128,10 +128,15 @@ class SecurityTest(unittest.TestCase):
         self.assertEqual((status, s), (200, {"authenticated": False, "mode": "public"}))
 
     def test_04_docs_mark_every_write_as_administrator_only(self):
+        # Group feedback (local proposal): the one exception is the work-order status change, which the
+        # technician the work order is assigned to may also make (handler-checked, see test_technician_access).
+        staff_writes = {("POST", "/api/work-orders/{id}/status")}
         _, d, _ = self.req("GET", "/api/docs")
         for r in d["routes"]:
             if r["writes"]:
-                self.assertEqual(r["access"], "administrator", r)
+                expected = app.ACCESS_TEXT["staff"] if (r["method"], r["path"]) in staff_writes else "administrator"
+                self.assertEqual(r["access"], expected, r)
+        self.assertEqual({(m, p.replace("(\\d+)", "{id}")) for m, p in app.STAFF_ROUTES if m != "GET"}, staff_writes)
 
     def test_05_every_writable_route_is_covered_by_the_policy(self):
         for method, pattern, _h, write, *_ in app.ROUTES:

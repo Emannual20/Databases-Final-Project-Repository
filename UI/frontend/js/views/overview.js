@@ -40,7 +40,7 @@ export async function render(root, { signal }) {
     kpi({ label: "Downtime", na: "Unavailable in historical mode", sub: "Source records timestamps only, no durations", href: "#/oee" }),
   ];
   root.querySelector("#kpis").innerHTML = [
-    kpi({ label: "Factories", value: k.factories, provenance: "historical_source", href: "#/network" }),
+    kpi({ label: "Factories", value: k.factories, provenance: "historical_source", href: "#/" }),
     kpi({ label: "Machines", value: k.machines, provenance: "historical_source", href: "#/explorer" }),
     kpi({ label: "Machines with anomalies", value: k.machines_with_anomalies, provenance: "derived", href: "#/risk",
           cls: k.machines_with_anomalies ? "warn" : "", sub: "rule breach at 06:00" }),

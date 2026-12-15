@@ -51,6 +51,7 @@ from industrial import common as industrial_common
 from industrial import routes as industrial_routes
 from industrial.common import BadRequest, NotFound
 from industrial.work_orders import Rejected as WorkOrderRejected
+from industrial.technician_tasks import Forbidden
 from industrial import rules as extension_rules
 
 HERE = Path(__file__).resolve().parent
@@ -253,7 +254,10 @@ class Request:
     args: tuple                                 # integers captured from the URL
     query: dict = field(default_factory=dict)   # ?key=value
     body: dict = field(default_factory=dict)    # JSON body of a POST
-    admin: str | None = None                    # signed-in administrator (None = public visitor)
+    admin: str | None = None                    # signed-in administrator (None = public visitor or technician)
+    user: str | None = None                     # signed-in account name (administrator or technician)
+    role: str | None = None                     # 'admin', 'technician' or None (public visitor)
+    technician_id: int | None = None            # technician.technician_id of a technician account
 
 
 def day_from(value):
@@ -309,7 +313,7 @@ def api_report_preview(conn, req):
 def api_docs(conn, req):
     """The route table, generated from ROUTES (method, path, writes, summary)."""
     return {"routes": [{"method": m, "path": p.pattern.strip("^$").replace("(\\d+)", "{id}"), "writes": w,
-                        "access": "administrator" if needs_admin(m, p.pattern.strip("^$"), w) else "public",
+                        "access": ACCESS_TEXT[access_level(m, p.pattern.strip("^$"), w)],
                         "summary": (doc or (h.__doc__ or "").strip().split("\n")[0])}
                        for m, p, h, w, *rest in ROUTES for doc in [rest[0] if rest else None]],
             "rules": ["GET requests use a read-only SQLite connection (mode=ro).",
@@ -454,11 +458,55 @@ MAX_BODY = 64_000
 # a signed-in administrator, a valid CSRF token and a same-origin request.
 # Exceptions are listed here explicitly: read-only POSTs and the login itself.
 PUBLIC_NON_GET = {"/api/maintenance/plans/validate"}    # read-only connection (mode=ro)
-ADMIN_GET = {"/api/auth/audit"}
+ADMIN_GET = {"/api/auth/audit", "/api/technician/workload"}
+# Routes a signed-in TECHNICIAN may also call (group feedback, local proposal). The handler itself
+# restricts a technician to their own records: industrial/technician_tasks.py (own check-in only) and
+# industrial/work_orders.api_change_status (own work orders, limited moves). Keys are route patterns.
+STAFF_ROUTES = {("GET", r"/api/technician/check-in"), ("POST", r"/api/work-orders/(\d+)/status")}
+ACCESS_TEXT = {"public": "public", "admin": "administrator",
+               "staff": "administrator or the assigned technician (own records only)"}
+
+
+def access_level(method: str, pattern: str, write: bool) -> str:
+    """'public', 'staff' (administrator or technician) or 'admin'. Deny by default: every write and every
+    non-GET outside PUBLIC_NON_GET needs a signed-in account."""
+    if (method, pattern) in STAFF_ROUTES:
+        return "staff"
+    if write or (method != "GET" and pattern not in PUBLIC_NON_GET) or pattern in ADMIN_GET:
+        return "admin"
+    return "public"
 
 
 def needs_admin(method: str, path: str, write: bool) -> bool:
-    return write or (method != "GET" and path not in PUBLIC_NON_GET) or path in ADMIN_GET
+    """True when the route needs a signed-in account (and, for non-GET, the CSRF token)."""
+    return access_level(method, path, write) != "public"
+
+
+def technician_identity(technician_id) -> dict | None:
+    """The technician row a technician account is bound to, if it still exists and is active (app database)."""
+    if not isinstance(technician_id, int):
+        return None
+    try:
+        conn = connect(False)
+        try:
+            t = one(conn, "SELECT technician_id, full_name, specialty, is_active FROM technician WHERE technician_id = ?",
+                    (technician_id,))
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return t if t and t["is_active"] else None
+
+
+def session_view(s: dict) -> dict:
+    """What /api/auth/session and the login answer say about a signed-in account (no secrets but the CSRF token)."""
+    out = {"authenticated": True, "mode": s["role"], "role": s["role"], "username": s["username"],
+           "csrf_token": s["csrf_token"], "expires_ts": s["expires_ts"]}
+    if s["role"] == "technician":
+        t = s.get("technician") or {}
+        out["technician"] = {"technician_id": t.get("technician_id"), "full_name": t.get("full_name"),
+                             "specialty": t.get("specialty")}
+    return out
 
 
 def _importmap_hash() -> str:
@@ -568,14 +616,22 @@ class Handler(BaseHTTPRequestHandler):
                 return v
         return None
 
+    def current_session(self) -> dict | None:
+        """The live session of the request's cookie. A technician session also needs its technician row to
+        exist and be active in the application database (checked on every request, not only at sign-in)."""
+        s = auth.session_for(self.session_token())
+        if s and s["role"] == "technician":
+            s["technician"] = technician_identity(s["technician_id"])
+            if s["technician"] is None:
+                return None
+        return s
+
     # ---- auth endpoints ---------------------------------------------------
     def handle_auth(self, method, path, body):
         secure = self.proxied()            # behind nginx always Secure; plain cookie only for local http
         if method == "GET" and path == "/api/auth/session":
-            s = auth.session_for(self.session_token())
-            return self.send_json(HTTPStatus.OK, {"authenticated": True, "mode": "admin", "username": s["username"],
-                                                  "csrf_token": s["csrf_token"], "expires_ts": s["expires_ts"]}
-                                  if s else {"authenticated": False, "mode": "public"})
+            s = self.current_session()
+            return self.send_json(HTTPStatus.OK, session_view(s) if s else {"authenticated": False, "mode": "public"})
         if method == "POST" and path == "/api/auth/login":
             if not self.https():
                 return self.send_json(HTTPStatus.FORBIDDEN, {"error": "Sign-in requires HTTPS."})
@@ -587,17 +643,24 @@ class Handler(BaseHTTPRequestHandler):
                                       headers=[("Retry-After", str(e.retry_after))])
             except auth.AuthError as e:
                 return self.send_json(HTTPStatus.UNAUTHORIZED, {"error": str(e)})
-            return self.send_json(HTTPStatus.OK, {"authenticated": True, "mode": "admin", "username": s["username"],
-                                                  "csrf_token": s["csrf_token"], "expires_ts": s["expires_ts"]},
+            if s["role"] == "technician":
+                s["technician"] = technician_identity(s["technician_id"])
+                if s["technician"] is None:          # account bound to a missing or inactive technician
+                    auth.logout(s["token"])
+                    auth.record(s["username"], "login", "session", None, "denied", "technician missing or inactive")
+                    return self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "Invalid username or password."})
+            return self.send_json(HTTPStatus.OK, session_view(s),
                                   headers=[("Set-Cookie", auth.cookie_header(s["token"], self.cookie_path(), secure))])
         if method == "POST" and path == "/api/auth/logout":
             auth.logout(self.session_token())
             return self.send_json(HTTPStatus.OK, {"authenticated": False, "mode": "public"},
                                   headers=[("Set-Cookie", auth.clear_cookie_header(self.cookie_path(), secure))])
         if method == "GET" and path == "/api/auth/audit":
-            s = auth.session_for(self.session_token())
+            s = self.current_session()
             if not s:
                 return self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "Administrator sign-in required.", "code": "auth_required"})
+            if s["role"] != "admin":
+                return self.send_json(HTTPStatus.FORBIDDEN, {"error": "Administrator access required.", "code": "forbidden"})
             return self.send_json(HTTPStatus.OK, {"entries": auth.recent_audit(200)})
         return self.send_json(HTTPStatus.NOT_FOUND, {"error": f"no API route for {method} {path}"})
 
@@ -610,16 +673,25 @@ class Handler(BaseHTTPRequestHandler):
             if not m or route_method != method:
                 continue
             req = Request(tuple(int(g) for g in m.groups()), query, body)
-            protected = needs_admin(method, path, write)
+            level = access_level(method, pattern.pattern.strip("^$"), write)
+            protected = level != "public"
             if protected:
-                s = auth.session_for(self.session_token())
+                s = self.current_session()
                 if not s:
                     return self.send_json(HTTPStatus.UNAUTHORIZED, {
-                        "error": "Administrator access required. Public visitors can explore everything but not change shared records.",
+                        "error": ("Sign-in required: this shows a technician's personal assigned tasks." if level == "staff" and method == "GET"
+                                  else "Administrator access required. Public visitors can explore everything but not change shared records."),
                         "code": "auth_required"})
-                if not auth.csrf_ok(s, self.headers.get("X-CSRF-Token")):
+                if level == "admin" and s["role"] != "admin":
+                    auth.record(s["username"], "forbidden", None, None, "denied", f"{method} {path}")
+                    return self.send_json(HTTPStatus.FORBIDDEN, {
+                        "error": "Administrator access required. A technician account can see its own tasks and move its own "
+                                 "work orders, nothing else.", "code": "forbidden"})
+                if method != "GET" and not auth.csrf_ok(s, self.headers.get("X-CSRF-Token")):
                     return self.send_json(HTTPStatus.FORBIDDEN, {"error": "Missing or invalid CSRF token.", "code": "csrf"})
-                req.admin = s["username"]
+                req.user, req.role = s["username"], s["role"]
+                req.admin = s["username"] if s["role"] == "admin" else None
+                req.technician_id = s["technician_id"] if s["role"] == "technician" else None
             status, data = HTTPStatus.OK, None
             try:
                 conn = connect(write)
@@ -635,6 +707,8 @@ class Handler(BaseHTTPRequestHandler):
                 status, data = HTTPStatus.BAD_REQUEST, {"error": str(e)}
             except TaskLocked as e:
                 status, data = HTTPStatus.CONFLICT, {"error": str(e)}
+            except Forbidden as e:                  # signed in, but another technician's records
+                status, data = HTTPStatus.FORBIDDEN, {"error": str(e), "code": "forbidden"}
             except sqlite3.IntegrityError as e:     # only reachable by administrators (writes)
                 status, data = HTTPStatus.CONFLICT, {"error": f"not allowed by the database rules: {e}"}
             except sqlite3.Error as e:
@@ -669,7 +743,7 @@ class Handler(BaseHTTPRequestHandler):
         elif status != HTTPStatus.OK and isinstance(data, dict):
             detail = data.get("db_message") or data.get("error")
         try:
-            auth.record(req.admin, action, entity, ident, "ok" if status == HTTPStatus.OK else f"error {int(status)}", detail)
+            auth.record(req.user or req.admin, action, entity, ident, "ok" if status == HTTPStatus.OK else f"error {int(status)}", detail)
         except sqlite3.Error as e:
             self.log_error("audit log write failed: %r", e)
 

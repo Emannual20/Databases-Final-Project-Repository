@@ -24,7 +24,6 @@ export function machineDetailHTML(d) {
     <div class="detail-links">
       <a class="btn small" href="#/machine/${m.machine_id}">Full machine page</a>
       <a class="btn small" href="#/machine/${m.machine_id}/sensors">Sensor charts</a>
-      <a class="btn small" href="#/machine/${m.machine_id}/lifecycle">Lifecycle</a>
       <a class="btn small" href="#/machine/${m.machine_id}/risk">Risk</a>
       <a class="btn small" href="#/machine/${m.machine_id}/states">States &amp; OEE</a>
       <a class="btn small" href="#/work-orders/new/${m.machine_id}">Create work order</a>
