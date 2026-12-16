@@ -28,7 +28,7 @@ export async function render(root, { signal }) {
         <label class="toggle" title="Show readings AFTER as_of. Never used by predictions."><input type="checkbox" id="retro" ${state.retro ? "checked" : ""}> Retrospective view</label>
         <button class="btn small" id="reset">↺ Reset zoom</button>
         <button class="btn small" id="csv">⬇ CSV</button>
-        <a class="btn small" href="#/machine/${c.machine}/lifecycle">Lifecycle →</a>
+        <a class="btn small" href="#/machine/${c.machine}">Machine details →</a>
         <a class="btn small" href="#/machine/${c.machine}/risk">Risk →</a></div></div>
     <div id="sens-body">${loadingBlock(300)}</div>`;
   await sensorWorkspace(root.querySelector("#sens-body"), c.machine, { signal, root });

@@ -1,6 +1,10 @@
 // Entry point: backend check, shared context bar, router.
-// Original screens (unchanged behaviour):
-//   #/                          daily check-in + map of the sites
+// Original screens:
+//   #/                          HOME: map of Germany with the five sites (the
+//                               application root opens it). Signed-in staff
+//                               also get the daily check-in beside it: a
+//                               technician their own assigned tasks, an
+//                               administrator every task and every workload.
 //   #/site/<id>                 factory floor of one site
 //   #/site/<id>/machine/<id>    the same, with that machine's panel open
 //   #/view                      the list view (Sites | Machines | Details)
@@ -8,7 +12,8 @@
 // on first use (dynamic import) and receives an AbortSignal that is
 // cancelled when the user navigates away or changes the shared selection.
 import { getJSON, url } from "./api.js";
-import { authSlotHTML, loadSession, onAuth } from "./auth.js";
+import { authSlotHTML, loadSession, onAuth, isStaff } from "./auth.js";
+import { initChrome, isPinned } from "./chrome.js";
 import { renderMap } from "./views/map.js";
 import { renderFloor } from "./views/floor.js";
 import { renderList } from "./views/list.js";
@@ -28,10 +33,8 @@ const ROUTES = [
   { re: /^#\/explorer$/, nav: "explorer", title: "Machine explorer", load: () => import("./views/explorer.js") },
   { re: /^#\/machine\/(\d+)(?:\/([a-z]+))?$/, nav: "explorer", title: "Machine", load: () => import("./views/machine.js") },
   { re: /^#\/factory3d$/, nav: "factory3d", title: "3D factory", load: () => import("./views/factory3d.js") },
-  { re: /^#\/network$/, nav: "network", title: "Supply network", load: () => import("./views/network.js") },
   { re: /^#\/sensors$/, nav: "sensors", title: "Sensor analytics", load: () => import("./views/sensors.js") },
   { re: /^#\/predictive$/, nav: "predictive", title: "Predictive maintenance", load: () => import("./views/predictive.js") },
-  { re: /^#\/lifecycle$/, nav: "lifecycle", title: "Machine lifecycle", load: () => import("./views/lifecycle.js") },
   { re: /^#\/risk$/, nav: "risk", title: "Risk & reliability", load: () => import("./views/risk.js") },
   { re: /^#\/work-orders(?:\/(new)\/(\d+)|\/(\d+))?$/, nav: "workorders", title: "Work orders", load: () => import("./views/workorders.js") },
   { re: /^#\/planning$/, nav: "planning", title: "Maintenance planning", load: () => import("./views/planning.js") },
@@ -51,16 +54,31 @@ function setNav(key) {
 }
 
 export function setCrumbs(parts) {
-  crumbs.innerHTML = [`<a href="#/overview">MachineX</a>`, ...parts.map((p) =>
+  crumbs.innerHTML = [`<a href="#/" title="Home: factory map">MachineX</a>`, ...parts.map((p) =>
     (p.href ? `<a href="${esc(p.href)}">${esc(p.label)}</a>` : `<span>${esc(p.label)}</span>`))].join(" <span class=\"muted\">/</span> ");
 }
 
+// Pages removed from the interface after the group's review (Supply network, Machine lifecycle). The data,
+// the SQL and the API behind them are kept; an old bookmark lands on the closest page that still exists.
+function redirect(hash) {
+  if (hash === "#/network") return "#/";
+  if (hash === "#/lifecycle") return `#/machine/${getCtx().machine ?? 17}`;
+  const life = hash.match(/^#\/machine\/(\d+)\/lifecycle$/);
+  if (life) return `#/machine/${life[1]}`;
+  return null;
+}
+
+const mapLabel = () => (isStaff() ? "Factory map & check-in" : "Factory map");
+
 async function route() {
   const hash = location.hash;
-  if (!hash || hash === "#") { location.replace("#/overview"); return; }
+  if (!hash || hash === "#") { location.replace("#/"); return; }   // the application root opens the map
+  const moved = redirect(hash);
+  if (moved) { location.replace(moved); return; }
   controller?.abort();
   controller = new AbortController();
   const signal = controller.signal;
+  if (shared.plants.length) renderCtxBar();   // a link may have changed the selection silently (task cards)
   disposeCharts();
   current?.module?.dispose?.();
   window.scrollTo(0, 0);
@@ -72,7 +90,7 @@ async function route() {
     return renderFloor(view, Number(site[1]), site[2] ? Number(site[2]) : null);
   }
   if (hash === "#/view") { setNav("view"); current = null; setCrumbs([{ label: "Classic list view" }]); return renderList(view); }
-  if (hash === "#/") { setNav("map"); current = null; setCrumbs([{ label: "Factory map & daily check-in" }]); return renderMap(view); }
+  if (hash === "#/") { setNav("map"); current = null; setCrumbs([{ label: isStaff() ? "Factory map & daily check-in" : "Factory map" }]); return renderMap(view, { signal }); }
 
   const r = ROUTES.find((x) => x.re.test(hash));
   if (!r) { view.innerHTML = `<div class="empty"><strong>Page not found</strong>${esc(hash)}</div>`; return; }
@@ -126,7 +144,8 @@ function renderCtxBar() {
     <div class="ctx-spacer"></div>
     <span class="mode-banner ${c.mode === "simulation" ? "sim" : "hist"}">${c.mode === "simulation" ? "Simulated operational data" : "Historical analytics"}</span>
     <button class="btn small" id="c-theme" title="Switch light / dark theme">${document.documentElement.dataset.theme === "dark" ? "◑ Light theme" : "◐ Dark theme"}</button>
-    ${authSlotHTML()}`;
+    ${authSlotHTML()}
+    <button class="icon-btn pin-btn ctx-pin" type="button" data-pin="top" aria-pressed="${isPinned("top")}">${PIN_SVG}</button>`;
   const $ = (id) => ctxbar.querySelector(id);
   $("#c-plant").onchange = (e) => {
     const plant = e.target.value ? Number(e.target.value) : null;
@@ -165,6 +184,8 @@ function renderCtxBar() {
   };
 }
 
+const PIN_SVG = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M10.6 1.4 14.6 5.4 13.2 6.1 11.6 7.7 11.9 10.9 10.8 12 8.1 9.3 4.2 13.2 2.8 13.2 2.8 11.8 6.7 7.9 4 5.2 5.1 4.1 8.3 4.4 9.9 2.8Z" fill="currentColor"/></svg>`;
+
 export async function refreshScenarios() {
   try { shared.scenarios = (await getJSON("/api/scenarios")).scenarios; } catch { shared.scenarios = []; }
   renderCtxBar();
@@ -172,14 +193,13 @@ export async function refreshScenarios() {
 
 async function boot() {
   document.documentElement.dataset.theme = localStorage.getItem("machinex.theme") || "light";
-  await loadSession();                       // public demo unless a valid administrator session cookie exists
-  onAuth(() => { renderCtxBar(); route(); }); // re-draw so every control reflects the new mode
-  if (localStorage.getItem("machinex.nav") === "collapsed") document.getElementById("shell").classList.add("collapsed");
-  document.getElementById("collapse").onclick = () => {
-    const s = document.getElementById("shell");
-    s.classList.toggle("collapsed");
-    localStorage.setItem("machinex.nav", s.classList.contains("collapsed") ? "collapsed" : "open");
-  };
+  await loadSession();                       // public demo unless a valid session cookie exists
+  const label = document.getElementById("nav-map-label");
+  label.textContent = mapLabel();
+  // Re-draw so every control reflects the new mode. Signing out re-renders the current page from scratch,
+  // so no technician task stays on screen.
+  onAuth(() => { label.textContent = mapLabel(); renderCtxBar(); route(); });
+  initChrome();                              // pinned / automatically hiding filter bar and menu
   const status = document.getElementById("status");
   try {
     const [h, plants, ms, sc] = await Promise.all([
@@ -188,7 +208,7 @@ async function boot() {
     ]);
     status.textContent = `● connected · ${h.row_counts.machine} machines`;
     status.className = "status ok";
-    status.title = h.database;
+    status.title = `database schema v${h.schema_version}`;
     shared.plants = plants;
     shared.machines = ms.machines.map((m) => ({ machine_id: m.machine_id, machine_name: m.machine_name, plant_id: m.plant_id,
                                                 city: m.city, model: m.model }));

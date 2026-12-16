@@ -6,8 +6,8 @@ never modify the database even if a handler had a bug.
 """
 import re
 
-from .common import as_of_from, int_arg, machine_or_404, scenario_from, BadRequest
-from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries
+from .common import as_of_from, cached, int_arg, machine_or_404, scenario_from, BadRequest
+from . import analytics, risk, operations, planning, network, dbinfo, thresholds, work_orders, official_queries, alerts, alert_lifecycle, technician_tasks
 
 
 def _risk_overview(conn, req):
@@ -29,7 +29,13 @@ def _risk_eval(conn, req):
         raise BadRequest("from/to must be YYYY-MM-DD")
     if f < "2015-01-09" or t > "2015-12-31":
         raise BadRequest("evaluation range must lie between 2015-01-09 and 2015-12-31")
-    return risk.evaluate(conn, f, t, int_arg(req.query, "horizon", 1, 1, 14))
+    horizon = int_arg(req.query, "horizon", 1, 1, 14)
+    return cached("risk_evaluation", (f, t, horizon), lambda: risk.evaluate(conn, f, t, horizon))
+
+
+def _oee(conn, req):
+    # The key is the whole query string (operations.api_oee validates it; a rejected request is not cached).
+    return cached("oee", tuple(sorted(req.query.items())), lambda: operations.api_oee(conn, req.query))
 
 
 def _layout(conn, req):
@@ -54,6 +60,12 @@ def _db_overview(conn, req):
 ROUTES = [
     ("GET", r"^/api/plants/(\d+)/status$", lambda c, r: network.api_plant_status(c, r.args[0], as_of_from(r.query)), False,
      "Maintenance status colour of every machine of a plant (green / yellow / red / grey) from the alert_rule thresholds (as_of)"),
+    ("GET", r"^/api/alerts$", alerts.api_alerts, False,
+     "Recorded alerts (alert table) with rule, origin (database trigger T-15 or daily check-in), reading and baseline evidence, and a summary (as_of | all=1, plant, machine, state, origin, limit)"),
+    ("GET", r"^/api/alert-rules$", alerts.api_alert_rules, False,
+     "Every alert_rule row (T-13 seeds and the extension's rules), and which evaluator applies it: the T-15 trigger, the daily check-in or both"),
+    ("POST", r"^/api/alerts/(\d+)/status$", alert_lifecycle.api_change_status, True,
+     "Administrator: acknowledge, resolve or dismiss (with a reason) an IMMEDIATE alert opened by the database trigger; check-in tasks are refused (body status, at, reason)"),
     ("GET", r"^/api/official-queries$", official_queries.api_catalog, False,
      "The group's official queries from MachineX-schema/queries.sql: names, descriptions, parameters, SQL; plants, machines, data period"),
     ("GET", r"^/api/official-queries/run$", official_queries.api_run, False,
@@ -67,7 +79,13 @@ ROUTES = [
     ("POST", r"^/api/work-orders$", work_orders.api_create, True,
      "ADMIN: create a work order in status requested (machine_id, title, description, request_source, alert_id, technician_id, requested_ts)"),
     ("POST", r"^/api/work-orders/(\d+)/status$", work_orders.api_change_status, True,
-     "ADMIN: change the status; the trigger and CHECK constraints decide (status, event_ts, technician_id, technician_note)"),
+     "ADMIN, or the ASSIGNED TECHNICIAN for their own work order (planned to themselves, in progress, waiting for parts, done): "
+     "change the status; the trigger and CHECK constraints decide (status, event_ts, technician_id, technician_note)"),
+    ("GET", r"^/api/technician/check-in$", technician_tasks.api_check_in, False,
+     "SIGNED-IN TECHNICIAN (own tasks only) or ADMIN (technician_id): the work orders assigned to the technician that are open "
+     "at 06:00 of the morning, with machine, alert, evidence and required action (date, technician_id)"),
+    ("GET", r"^/api/technician/workload$", technician_tasks.api_workload, False,
+     "ADMIN: every technician's number of open assigned work orders on that morning (date)"),
     ("GET", r"^/api/analytics/overview$", lambda c, r: analytics.api_overview(c, r.query), False,
      "Management dashboard KPIs and charts (as_of, period, plant, model, scenario)"),
     ("GET", r"^/api/machines$", lambda c, r: analytics.api_machine_list(c, r.query), False,
@@ -95,7 +113,7 @@ ROUTES = [
      "State, activity and provenance definitions"),
     ("GET", r"^/api/episodes/(\d+)$", lambda c, r: operations.api_episode(c, r.args[0]), False,
      "One fault / maintenance / inspection stop with activities and duration breakdown"),
-    ("GET", r"^/api/oee$", lambda c, r: operations.api_oee(c, r.query), False,
+    ("GET", r"^/api/oee$", _oee, False,
      "OEE, losses, waterfall, Pareto, trend and shift comparison (scenario, as_of, period, plant, model, machine, shift, group_by)"),
     ("GET", r"^/api/reliability$", lambda c, r: operations.api_reliability(c, r.query), False,
      "Historical failure statistics and simulated MTBF / MTTR (as_of, period, plant, model, machine, scenario)"),

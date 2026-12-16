@@ -40,7 +40,7 @@ export async function render(root, { signal }) {
     kpi({ label: "Downtime", na: "Unavailable in historical mode", sub: "Source records timestamps only, no durations", href: "#/oee" }),
   ];
   root.querySelector("#kpis").innerHTML = [
-    kpi({ label: "Factories", value: k.factories, provenance: "historical_source", href: "#/network" }),
+    kpi({ label: "Factories", value: k.factories, provenance: "historical_source", href: "#/" }),
     kpi({ label: "Machines", value: k.machines, provenance: "historical_source", href: "#/explorer" }),
     kpi({ label: "Machines with anomalies", value: k.machines_with_anomalies, provenance: "derived", href: "#/risk",
           cls: k.machines_with_anomalies ? "warn" : "", sub: "rule breach at 06:00" }),
@@ -57,7 +57,8 @@ export async function render(root, { signal }) {
     kpi({ label: "Components needing attention", value: k.components_needing_attention, provenance: "derived", href: "#/risk",
           sub: "one per breached sensor (sensor → component)", title: "volt→comp1, rotate→comp2, pressure→comp3, vibration→comp4 (original mapping)" }),
     kpi({ label: "Recorded open alerts", value: k.recorded_open_alerts, provenance: "derived", href: "#/predictive",
-          sub: `backlog > 1 day: ${k.alert_backlog}`, title: d.notes.recorded_open_alerts }),
+          sub: `immediate ${k.open_immediate_alerts ?? "—"} · check-in ${k.open_checkin_tasks ?? "—"} · on ${k.machines_with_open_alerts ?? "—"} machine${k.machines_with_open_alerts === 1 ? "" : "s"} · backlog > 1 day: ${k.alert_backlog}`,
+          title: d.notes.recorded_open_alerts }),
     kpi({ label: "Failures", value: fmtN(k.failures), provenance: "historical_source", href: "#/risk", sub: per }),
     kpi({ label: "Maintenance events", value: fmtN(k.maintenance), provenance: "historical_source", href: "#/planning", sub: per }),
     kpi({ label: "Error events", value: fmtN(k.errors), provenance: "historical_source", href: "#/sensors", sub: per }),

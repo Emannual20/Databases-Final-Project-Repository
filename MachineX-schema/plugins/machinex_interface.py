@@ -8,6 +8,8 @@ A Datasette plugin, loaded by serve.py with --plugins-dir. It adds:
    an unknown machine or an unknown plant gives a message and the result
    table is hidden, so an empty or wrong table is never shown as an answer.
    A valid request with no rows gets a sentence saying what that means.
+   The same checks guard the data formats (/machinex/<query>.json, .csv):
+   a bad value gives HTTP 400 with the same message instead of a result.
 
 2. The work-order pages (T-18) under /-/work-orders: a list, a form to
    create a work order, and a page per work order to move it through its
@@ -19,8 +21,11 @@ one-time link serve.py prints and opens). Everyone else can read every
 page; their POST requests are refused with 403 before anything runs.
 Datasette's own CSRF protection (asgi-csrf) also checks every POST.
 """
+import json
+import re
 import sys
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from datasette import hookimpl
 from datasette.utils.asgi import Response
@@ -93,6 +98,77 @@ def extra_template_vars(template, database, view_name, request, datasette):
             "period": found["period"],
         }}
     return inner
+
+
+# ------------------------------------------- data formats (.json, .csv, ...)
+#
+# The template hook above only runs for the HTML page. Datasette also
+# serves every canned query as /machinex/<query>.json and .csv, and those
+# responses are built without a template, so before this guard
+# /machinex/q1_morning_risk_list.json?as_of=2015-02-30+06:00:00 returned the
+# rows for 2 March (SQLite rolls an impossible date forward). The guard
+# applies the same checks to every data format: an error gives HTTP 400 and
+# the same messages, and the query does not run; warnings are passed on in
+# the X-MachineX-Warning header and the result is returned unchanged.
+
+DATA_PATH_RE = re.compile(r"/" + DB_NAME + r"/(?P<query>\w+)\.(?P<ext>\w+)$")
+
+
+def _header_text(text: str) -> str:
+    """HTTP header values must be ASCII: keep the message readable."""
+    return text.encode("ascii", "backslashreplace").decode("ascii").replace("\n", " ")
+
+
+async def _data_format_problems(datasette, scope):
+    """(query_name, ext, problems) for a canned-query data request, else None."""
+    m = DATA_PATH_RE.search(scope.get("path", ""))
+    if not m:
+        return None
+    name = m.group("query")
+    queries = datasette.metadata("queries", database=DB_NAME) or {}
+    params = (queries.get(name) or {}).get("params") or []
+    if not params:
+        return None
+    qs = parse_qs(scope.get("query_string", b"").decode("utf-8", "replace"), keep_blank_values=True)
+    # A data request is always an answer (there is no form to fill in
+    # first), so a missing value is checked like an empty one.
+    values = {p: (qs.get(p) or [""])[0] for p in params}
+    problems = await _read(datasette, lambda c: validation.validate_query_params(c, name, values))
+    return name, m.group("ext"), problems
+
+
+@hookimpl
+def asgi_wrapper(datasette):
+    def wrap(app):
+        async def guarded(scope, receive, send):
+            found = None
+            if scope.get("type") == "http" and scope.get("method", "GET") in ("GET", "HEAD"):
+                found = await _data_format_problems(datasette, scope)
+            if not found or not found[2]:
+                return await app(scope, receive, send)
+            name, ext, problems = found
+            errors = [p for p in problems if p["level"] == "error"]
+            if errors:
+                message = " ".join(p["message"] for p in errors)
+                if ext == "json":
+                    body = json.dumps({"ok": False, "database": DB_NAME, "query_name": name,
+                                       "status": 400, "title": "Invalid input", "error": message,
+                                       "problems": problems}, ensure_ascii=False)
+                    resp = Response(body, status=400, content_type="application/json; charset=utf-8")
+                else:
+                    resp = Response("Invalid input: " + message + "\n", status=400,
+                                    content_type="text/plain; charset=utf-8")
+                return await resp.asgi_send(send)
+            warning = _header_text(" ".join(p["message"] for p in problems))
+
+            async def send_with_warning(event):
+                if event.get("type") == "http.response.start":
+                    event = dict(event, headers=list(event.get("headers") or [])
+                                 + [[b"x-machinex-warning", warning.encode("ascii")]])
+                await send(event)
+            return await app(scope, receive, send_with_warning)
+        return guarded
+    return wrap
 
 
 @hookimpl

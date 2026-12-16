@@ -51,6 +51,7 @@ from industrial import common as industrial_common
 from industrial import routes as industrial_routes
 from industrial.common import BadRequest, NotFound
 from industrial.work_orders import Rejected as WorkOrderRejected
+from industrial.technician_tasks import Forbidden
 from industrial import rules as extension_rules
 
 HERE = Path(__file__).resolve().parent
@@ -97,7 +98,8 @@ def api_health(conn, req):
               "failure_event", "maintenance_event", "alert", "work_order"]
     # Table names come from the fixed list above, not from the request.
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
-    return {"status": "ok", "database": str(DB_PATH), "row_counts": counts}
+    # No file path here: this endpoint is public, and the server's folder layout is nobody's business.
+    return {"status": "ok", "schema_version": conn.execute("PRAGMA user_version").fetchone()[0], "row_counts": counts}
 
 
 PLANTS_SQL = """
@@ -214,7 +216,9 @@ def api_machine(conn, req):
 
     alerts = one(conn, """
         SELECT COUNT(*) AS total,
-               SUM(status IN ('open', 'acknowledged')) AS active
+               SUM(status IN ('open', 'acknowledged')) AS active,
+               SUM(status IN ('open', 'acknowledged') AND telemetry_id IS NOT NULL) AS active_immediate,
+               SUM(status IN ('open', 'acknowledged') AND telemetry_id IS NULL) AS active_checkin
         FROM alert WHERE machine_id = ? AND triggered_ts <= ?
     """, (machine_id, as_of))
     work_orders = one(conn, """
@@ -229,7 +233,8 @@ def api_machine(conn, req):
         "errors": {"total": sum(e["count"] for e in errors_by_code), "by_code": errors_by_code},
         "failures": {"total": sum(f["count"] for f in failures_by_component), "by_component": failures_by_component},
         "maintenance": {"total": sum(x["count"] for x in maintenance_by_component), "by_component": maintenance_by_component},
-        "alerts": {"total": alerts["total"], "active": alerts["active"] or 0},
+        "alerts": {"total": alerts["total"], "active": alerts["active"] or 0,
+                   "active_immediate": alerts["active_immediate"] or 0, "active_checkin": alerts["active_checkin"] or 0},
         "work_orders": {"total": work_orders["total"], "open": work_orders["open"] or 0},
         "recent_events": recent_events,
         "as_of": None if as_of.startswith("9999") else as_of,
@@ -249,7 +254,10 @@ class Request:
     args: tuple                                 # integers captured from the URL
     query: dict = field(default_factory=dict)   # ?key=value
     body: dict = field(default_factory=dict)    # JSON body of a POST
-    admin: str | None = None                    # signed-in administrator (None = public visitor)
+    admin: str | None = None                    # signed-in administrator (None = public visitor or technician)
+    user: str | None = None                     # signed-in account name (administrator or technician)
+    role: str | None = None                     # 'admin', 'technician' or None (public visitor)
+    technician_id: int | None = None            # technician.technician_id of a technician account
 
 
 def day_from(value):
@@ -270,25 +278,42 @@ def api_report_preview(conn, req):
     day = day_from(req.query.get("date"))
     ts = predictive.as_of(day)
     findings = predictive.detect(conn, day)
-    new = []
+    per_source = predictive.alerts_unique_per_source(conn)
+    new, held = [], []
     for f in findings:
         rid = f["rule"]["alert_rule_id"]
-        if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ?
+        item = {"machine_id": f["machine_id"], "rule": f["rule"]["rule_code"],
+                "change_pct": f["change_pct"], "message": f["message"]}
+        # Same ownership rules as predictive.generate: only the check-in's own alerts (telemetry_id NULL)
+        # make a finding "already known". Without migration 008 an active trigger alert on the same
+        # machine and rule holds it; with 008 (one active alert per source) it is recorded as new.
+        if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NULL
                            AND (status IN ('open', 'acknowledged') OR triggered_ts = ?)""",
-                        (f["machine_id"], rid, ts)).fetchone() is None:
-            new.append({"machine_id": f["machine_id"], "rule": f["rule"]["rule_code"],
-                        "change_pct": f["change_pct"], "message": f["message"]})
+                        (f["machine_id"], rid, ts)).fetchone() is not None:
+            continue
+        if conn.execute("""SELECT 1 FROM alert WHERE machine_id = ? AND alert_rule_id = ? AND telemetry_id IS NOT NULL
+                           AND status IN ('open', 'acknowledged')""", (f["machine_id"], rid)).fetchone() is not None:
+            item["immediate_alert_same_rule"] = True
+            (new if per_source else held).append(item)
+        else:
+            new.append(item)
     stale = conn.execute("""SELECT COUNT(*) FROM alert WHERE status IN ('open', 'acknowledged')
-                            AND triggered_ts < ?""", (ts,)).fetchone()[0]
+                            AND triggered_ts < ? AND telemetry_id IS NULL""", (ts,)).fetchone()[0]
+    immediate = conn.execute("""SELECT COUNT(*) FROM alert WHERE status IN ('open', 'acknowledged')
+                                AND triggered_ts <= ? AND telemetry_id IS NOT NULL""", (ts,)).fetchone()[0]
     return {"date": day.isoformat(), "as_of": ts, "findings": len(findings), "new_tasks": new,
+            "held_by_immediate_alert": held,
+            "alerts_unique_per_source": per_source,
             "older_open_tasks_to_recheck": stale,
-            "note": "Preview only. Nothing has been written."}
+            "immediate_alerts_active_not_managed_here": immediate,
+            "note": "Preview only. Nothing has been written. Record tasks manages only the check-in's own tasks; "
+                    "immediate alerts from the database trigger are acknowledged and resolved in Recorded alerts."}
 
 
 def api_docs(conn, req):
     """The route table, generated from ROUTES (method, path, writes, summary)."""
     return {"routes": [{"method": m, "path": p.pattern.strip("^$").replace("(\\d+)", "{id}"), "writes": w,
-                        "access": "administrator" if needs_admin(m, p.pattern.strip("^$"), w) else "public",
+                        "access": ACCESS_TEXT[access_level(m, p.pattern.strip("^$"), w)],
                         "summary": (doc or (h.__doc__ or "").strip().split("\n")[0])}
                        for m, p, h, w, *rest in ROUTES for doc in [rest[0] if rest else None]],
             "rules": ["GET requests use a read-only SQLite connection (mode=ro).",
@@ -337,13 +362,29 @@ def annotate_evidence(conn, report: dict) -> dict:
     ids = [t["alert_id"] for t in report.get("tasks", [])]
     if not ids:
         return report
-    metric = {r[0]: r[1] for r in conn.execute(
-        f"""SELECT a.alert_id, r.metric FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id
+    info = {r[0]: r for r in conn.execute(
+        f"""SELECT a.alert_id, r.metric, r.rule_code, r.rule_type, a.telemetry_id, r.operator, r.threshold
+            FROM alert a JOIN alert_rule r ON r.alert_rule_id = a.alert_rule_id
             WHERE a.alert_id IN ({','.join('?' * len(ids))})""", ids)}
     for t in report["tasks"]:
-        if t["alert_id"] in metric:
-            t["metric"] = metric[t["alert_id"]]
-            t["evidence"] = thresholds.task_evidence(conn, t["machine"]["machine_id"], t["metric"], t["raised"])
+        a = info.get(t["alert_id"])
+        if a is None:
+            continue
+        t["metric"] = a["metric"]
+        # Origin of the alert row (see industrial/alerts.py): the T-15 trigger stores the triggering
+        # reading, the daily check-in stores none. observed_value of an absolute rule is the reading
+        # itself, not a percentage, so the interface must not print it as "change %".
+        t["origin"] = "reading" if a["telemetry_id"] is not None else "checkin"
+        t["rule_code"], t["rule_type"] = a["rule_code"], a["rule_type"]
+        t["rule_condition"] = f"{a['operator']} {a['threshold']:g}" + (" %" if a["rule_type"] == "baseline_deviation" else "")
+        # The 24 h / 7-day evidence belongs to the check-in's own rule; attach it only when that is
+        # the rule of this alert (a reading-level or absolute-rule alert was decided differently).
+        evidence = None
+        if t["origin"] == "checkin":
+            evidence = thresholds.task_evidence(conn, t["machine"]["machine_id"], t["metric"], t["raised"])
+            if evidence and evidence.get("rule_code") != a["rule_code"]:
+                evidence = None
+        t["evidence"] = evidence
     return report
 
 
@@ -368,10 +409,13 @@ def api_set_inspected(conn, req):
     inspected = req.body.get("inspected")
     if not isinstance(inspected, bool):
         raise BadRequest('body needs "inspected": true or false')
-    row = conn.execute("SELECT status, acknowledged_ts, closed_ts FROM alert WHERE alert_id = ?",
+    row = conn.execute("SELECT status, acknowledged_ts, closed_ts, telemetry_id FROM alert WHERE alert_id = ?",
                        (req.args[0],)).fetchone()
     if row is None:
         raise NotFound(f"task {req.args[0]} not found")
+    if row["telemetry_id"] is not None:
+        raise TaskLocked(f"alert {req.args[0]} is an immediate alert opened by the database trigger, not a check-in "
+                         "task. Acknowledge or resolve it in Predictive maintenance -> Recorded alerts.")
     lock = alert_lock(row)
     if inspected and lock is not None:
         text = {"fixed": "it was closed automatically because the component was replaced",
@@ -414,11 +458,55 @@ MAX_BODY = 64_000
 # a signed-in administrator, a valid CSRF token and a same-origin request.
 # Exceptions are listed here explicitly: read-only POSTs and the login itself.
 PUBLIC_NON_GET = {"/api/maintenance/plans/validate"}    # read-only connection (mode=ro)
-ADMIN_GET = {"/api/auth/audit"}
+ADMIN_GET = {"/api/auth/audit", "/api/technician/workload"}
+# Routes a signed-in TECHNICIAN may also call (group feedback, local proposal). The handler itself
+# restricts a technician to their own records: industrial/technician_tasks.py (own check-in only) and
+# industrial/work_orders.api_change_status (own work orders, limited moves). Keys are route patterns.
+STAFF_ROUTES = {("GET", r"/api/technician/check-in"), ("POST", r"/api/work-orders/(\d+)/status")}
+ACCESS_TEXT = {"public": "public", "admin": "administrator",
+               "staff": "administrator or the assigned technician (own records only)"}
+
+
+def access_level(method: str, pattern: str, write: bool) -> str:
+    """'public', 'staff' (administrator or technician) or 'admin'. Deny by default: every write and every
+    non-GET outside PUBLIC_NON_GET needs a signed-in account."""
+    if (method, pattern) in STAFF_ROUTES:
+        return "staff"
+    if write or (method != "GET" and pattern not in PUBLIC_NON_GET) or pattern in ADMIN_GET:
+        return "admin"
+    return "public"
 
 
 def needs_admin(method: str, path: str, write: bool) -> bool:
-    return write or (method != "GET" and path not in PUBLIC_NON_GET) or path in ADMIN_GET
+    """True when the route needs a signed-in account (and, for non-GET, the CSRF token)."""
+    return access_level(method, path, write) != "public"
+
+
+def technician_identity(technician_id) -> dict | None:
+    """The technician row a technician account is bound to, if it still exists and is active (app database)."""
+    if not isinstance(technician_id, int):
+        return None
+    try:
+        conn = connect(False)
+        try:
+            t = one(conn, "SELECT technician_id, full_name, specialty, is_active FROM technician WHERE technician_id = ?",
+                    (technician_id,))
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return t if t and t["is_active"] else None
+
+
+def session_view(s: dict) -> dict:
+    """What /api/auth/session and the login answer say about a signed-in account (no secrets but the CSRF token)."""
+    out = {"authenticated": True, "mode": s["role"], "role": s["role"], "username": s["username"],
+           "csrf_token": s["csrf_token"], "expires_ts": s["expires_ts"]}
+    if s["role"] == "technician":
+        t = s.get("technician") or {}
+        out["technician"] = {"technician_id": t.get("technician_id"), "full_name": t.get("full_name"),
+                             "specialty": t.get("specialty")}
+    return out
 
 
 def _importmap_hash() -> str:
@@ -451,11 +539,13 @@ AUDIT_ACTION = {
     "/api/scenarios/{id}/delete": ("scenario_deleted", "operational_scenario"),
     "/api/work-orders": ("work_order_created", "work_order"),
     "/api/work-orders/{id}/status": ("work_order_status_changed", "work_order"),
+    "/api/alerts/{id}/status": ("alert_status_changed", "alert"),
 }
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "MachineXUI/0.2"
+    sys_version = ""        # the Server header names the app only, not the Python version
 
     def do_GET(self):
         url = urlparse(self.path)
@@ -526,14 +616,22 @@ class Handler(BaseHTTPRequestHandler):
                 return v
         return None
 
+    def current_session(self) -> dict | None:
+        """The live session of the request's cookie. A technician session also needs its technician row to
+        exist and be active in the application database (checked on every request, not only at sign-in)."""
+        s = auth.session_for(self.session_token())
+        if s and s["role"] == "technician":
+            s["technician"] = technician_identity(s["technician_id"])
+            if s["technician"] is None:
+                return None
+        return s
+
     # ---- auth endpoints ---------------------------------------------------
     def handle_auth(self, method, path, body):
         secure = self.proxied()            # behind nginx always Secure; plain cookie only for local http
         if method == "GET" and path == "/api/auth/session":
-            s = auth.session_for(self.session_token())
-            return self.send_json(HTTPStatus.OK, {"authenticated": True, "mode": "admin", "username": s["username"],
-                                                  "csrf_token": s["csrf_token"], "expires_ts": s["expires_ts"]}
-                                  if s else {"authenticated": False, "mode": "public"})
+            s = self.current_session()
+            return self.send_json(HTTPStatus.OK, session_view(s) if s else {"authenticated": False, "mode": "public"})
         if method == "POST" and path == "/api/auth/login":
             if not self.https():
                 return self.send_json(HTTPStatus.FORBIDDEN, {"error": "Sign-in requires HTTPS."})
@@ -545,17 +643,24 @@ class Handler(BaseHTTPRequestHandler):
                                       headers=[("Retry-After", str(e.retry_after))])
             except auth.AuthError as e:
                 return self.send_json(HTTPStatus.UNAUTHORIZED, {"error": str(e)})
-            return self.send_json(HTTPStatus.OK, {"authenticated": True, "mode": "admin", "username": s["username"],
-                                                  "csrf_token": s["csrf_token"], "expires_ts": s["expires_ts"]},
+            if s["role"] == "technician":
+                s["technician"] = technician_identity(s["technician_id"])
+                if s["technician"] is None:          # account bound to a missing or inactive technician
+                    auth.logout(s["token"])
+                    auth.record(s["username"], "login", "session", None, "denied", "technician missing or inactive")
+                    return self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "Invalid username or password."})
+            return self.send_json(HTTPStatus.OK, session_view(s),
                                   headers=[("Set-Cookie", auth.cookie_header(s["token"], self.cookie_path(), secure))])
         if method == "POST" and path == "/api/auth/logout":
             auth.logout(self.session_token())
             return self.send_json(HTTPStatus.OK, {"authenticated": False, "mode": "public"},
                                   headers=[("Set-Cookie", auth.clear_cookie_header(self.cookie_path(), secure))])
         if method == "GET" and path == "/api/auth/audit":
-            s = auth.session_for(self.session_token())
+            s = self.current_session()
             if not s:
                 return self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "Administrator sign-in required.", "code": "auth_required"})
+            if s["role"] != "admin":
+                return self.send_json(HTTPStatus.FORBIDDEN, {"error": "Administrator access required.", "code": "forbidden"})
             return self.send_json(HTTPStatus.OK, {"entries": auth.recent_audit(200)})
         return self.send_json(HTTPStatus.NOT_FOUND, {"error": f"no API route for {method} {path}"})
 
@@ -568,16 +673,25 @@ class Handler(BaseHTTPRequestHandler):
             if not m or route_method != method:
                 continue
             req = Request(tuple(int(g) for g in m.groups()), query, body)
-            protected = needs_admin(method, path, write)
+            level = access_level(method, pattern.pattern.strip("^$"), write)
+            protected = level != "public"
             if protected:
-                s = auth.session_for(self.session_token())
+                s = self.current_session()
                 if not s:
                     return self.send_json(HTTPStatus.UNAUTHORIZED, {
-                        "error": "Administrator access required. Public visitors can explore everything but not change shared records.",
+                        "error": ("Sign-in required: this shows a technician's personal assigned tasks." if level == "staff" and method == "GET"
+                                  else "Administrator access required. Public visitors can explore everything but not change shared records."),
                         "code": "auth_required"})
-                if not auth.csrf_ok(s, self.headers.get("X-CSRF-Token")):
+                if level == "admin" and s["role"] != "admin":
+                    auth.record(s["username"], "forbidden", None, None, "denied", f"{method} {path}")
+                    return self.send_json(HTTPStatus.FORBIDDEN, {
+                        "error": "Administrator access required. A technician account can see its own tasks and move its own "
+                                 "work orders, nothing else.", "code": "forbidden"})
+                if method != "GET" and not auth.csrf_ok(s, self.headers.get("X-CSRF-Token")):
                     return self.send_json(HTTPStatus.FORBIDDEN, {"error": "Missing or invalid CSRF token.", "code": "csrf"})
-                req.admin = s["username"]
+                req.user, req.role = s["username"], s["role"]
+                req.admin = s["username"] if s["role"] == "admin" else None
+                req.technician_id = s["technician_id"] if s["role"] == "technician" else None
             status, data = HTTPStatus.OK, None
             try:
                 conn = connect(write)
@@ -593,6 +707,8 @@ class Handler(BaseHTTPRequestHandler):
                 status, data = HTTPStatus.BAD_REQUEST, {"error": str(e)}
             except TaskLocked as e:
                 status, data = HTTPStatus.CONFLICT, {"error": str(e)}
+            except Forbidden as e:                  # signed in, but another technician's records
+                status, data = HTTPStatus.FORBIDDEN, {"error": str(e), "code": "forbidden"}
             except sqlite3.IntegrityError as e:     # only reachable by administrators (writes)
                 status, data = HTTPStatus.CONFLICT, {"error": f"not allowed by the database rules: {e}"}
             except sqlite3.Error as e:
@@ -620,10 +736,14 @@ class Handler(BaseHTTPRequestHandler):
             detail = f"date={req.body.get('date')}"
         elif action == "work_order_status_changed" and status == HTTPStatus.OK:
             detail = f"{data.get('before')} -> {data.get('after')}"
+        elif action == "alert_status_changed" and status == HTTPStatus.OK:
+            # The alert table has no column for a reason, so a dismissal's reason is kept here.
+            detail = f"{data.get('before')} -> {data.get('after')} at {data.get('at')}" + (
+                f"; reason: {data.get('reason')}" if data.get("reason") else "")
         elif status != HTTPStatus.OK and isinstance(data, dict):
             detail = data.get("db_message") or data.get("error")
         try:
-            auth.record(req.admin, action, entity, ident, "ok" if status == HTTPStatus.OK else f"error {int(status)}", detail)
+            auth.record(req.user or req.admin, action, entity, ident, "ok" if status == HTTPStatus.OK else f"error {int(status)}", detail)
         except sqlite3.Error as e:
             self.log_error("audit log write failed: %r", e)
 
@@ -699,6 +819,18 @@ def main() -> int:
             if overlap := extension_rules.overlapping_baseline_rules(conn):
                 extension_rules.align_extension_rules(conn)
                 print(f"Switched off extension rules {overlap}: the team's baseline rule covers that sensor (T-13).")
+            if changed := extension_rules.classify_rules(conn):
+                print(f"Set the evaluation mode of {changed} (migration 007): check-in rules 'daily_average', "
+                      "absolute rules 'reading'.")
+            if (not extension_rules.has_evaluation_mode(conn)
+                    and conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'trigger' "
+                                     "AND name = 'trg_telemetry_check_alert_rules'").fetchone()
+                    and conn.execute(f"""SELECT 1 FROM alert_rule WHERE is_active = 1 AND rule_code IN
+                                         ({','.join('?' * len(extension_rules.EXTENSION_CODES))})""",
+                                     extension_rules.EXTENSION_CODES).fetchone()):
+                print("Warning: the database trigger (T-15) will also apply the check-in's 24-hour-average rules to "
+                      "single readings. Apply migration 007 to a copy: "
+                      "python UI/backend/industrial/migrate.py --db <database> --v7")
         finally:
             conn.close()
     except sqlite3.Error as e:

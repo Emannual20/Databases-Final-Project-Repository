@@ -37,3 +37,12 @@ deploy/private/
 private/
 *-PRIVATE*
 *.private.md
+
+# Local development-tool workspaces and session files (never project content)
+.claude/
+.codex/
+.cursor/
+.aider*
+.idea/
+.vscode/
+*.jsonl

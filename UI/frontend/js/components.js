@@ -50,7 +50,7 @@ export function kpi({ label, value, unit = "", sub = "", provenance = null, href
     ${body}${sub ? `<div class="kpi-sub">${sub}</div>` : ""}</${tag}>`;
 }
 function provDot(code) {
-  return `<span class="prov ${code}" style="padding:0 5px;font-size:10px" title="${esc(PROV_LABEL[code])}: ${esc(PROV_HELP[code])}">${code === "historical_source" ? "Hist" : code === "simulated" ? "Sim" : code === "derived" ? "Der" : code === "user_entered" ? "User" : "Cfg"}</span>`;
+  return `<span class="prov ${code}" style="padding:0 5px;font-size:11px" title="${esc(PROV_LABEL[code])}: ${esc(PROV_HELP[code])}">${code === "historical_source" ? "Hist" : code === "simulated" ? "Sim" : code === "derived" ? "Der" : code === "user_entered" ? "User" : "Cfg"}</span>`;
 }
 export function bindHrefs(root) {
   root.querySelectorAll("[data-href]").forEach((el) => el.addEventListener("click", () => { location.hash = el.dataset.href; }));

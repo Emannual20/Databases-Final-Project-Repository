@@ -111,26 +111,11 @@ def api_db_overview(conn, query: dict, db_path: Path) -> dict:
             "provenance": rows(conn, "SELECT * FROM data_provenance") if any(t["name"] == "data_provenance" for t in tables) else []}
 
 
-_INTEGRITY_CACHE = {}
-INTEGRITY_TTL = 600
-
-
 def api_db_integrity_cached(conn, query: dict, db_path) -> dict:
-    """A full quick_check costs ~3 s of CPU on the 188 MB file; public visitors get a
-    result at most 10 minutes old (recomputed when the file changes)."""
-    import os
-    try:
-        key = (str(db_path), os.stat(db_path).st_mtime_ns)
-    except (OSError, TypeError):
-        key = None
-    hit = _INTEGRITY_CACHE.get(key) if key else None
-    if hit and time.time() - hit[0] < INTEGRITY_TTL:
-        return {**hit[1], "cached": True, "cached_age_s": round(time.time() - hit[0])}
-    out = api_db_integrity(conn, query)
-    if key:
-        _INTEGRITY_CACHE.clear()
-        _INTEGRITY_CACHE[key] = (time.time(), out)
-    return {**out, "cached": False}
+    """A full quick_check costs ~3 s of CPU on the 188 MB file; public visitors get a result at most 10 minutes
+    old, recomputed when the file (or its WAL) changes; simultaneous requests share one run (common.cached)."""
+    from .common import cached
+    return cached("db_integrity", (), lambda: api_db_integrity(conn, query), db_path)
 
 
 def api_db_integrity(conn, query: dict) -> dict:

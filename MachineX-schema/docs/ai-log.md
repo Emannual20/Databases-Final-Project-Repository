@@ -41,3 +41,14 @@ What an AI tool produced, what was wrong with it, what we changed, and the evide
 - **What was checked:** only the summary block changed; on the dirty fixture the telemetry line shows 1 skipped (the planted duplicate) and 6 quarantined, 12 quarantined in total.
 - **Evidence:** 90 tests pass; on the real data the second run shows 0 inserted and every row skipped.
 - **To review:** Myo Min Lin (owner of ingest.py) checks the change in the pull request.
+
+### 2026-12-10 · Isa · T-15 coexistence (migrations 007, 008), pre-release corrections (DRAFT: Isa to confirm in their own words)
+
+- **Asked:** Claude Code (Anthropic) was asked to let Aron's T-15 trigger and Rayan's daily check-in run side by side without changing either calculation, then to fix the findings of a pre-release audit: an upgrade path for an older v6 database, the outdated `test_devdb` version check, a database path in `/api/health`, uncached expensive public pages, the phone layout and the setup documentation.
+- **It produced:** migrations 007 (`alert_rule.evaluation_mode`) and 008 (one active alert per machine, rule and source), `migrate.py --team-alert-rules` (with its rollback) for a v6 database built before T-13/T-15, a result cache for the risk evaluation, OEE and integrity pages, hashed usernames in `login_attempt`, CSS for 390-820 px screens, the tests and the README changes.
+- **What was wrong, and caught during the work:**
+  1. `seed.sql` inserts its alert rules with fixed ids 1-4, but in a database built before T-13 those ids already belong to the extension's rules. Copying the rows as they are would have failed or overwritten them. The rules are now matched and added by `rule_code`, with `seed.sql`'s values, and the step refuses if a rule with the same code has different values.
+  2. The first version of the cache key used only the database file's modification time. A write that is still in the `-wal` file does not change it, so a stale result could be served. The key now includes the size and time of both files.
+  3. Its first edit to `test_devdb.py` was written back with the wrong encoding and turned `Gütersloh` into mojibake; five tests failed. The file was repaired byte by byte and the tests pass again.
+  4. The Trello card T-13 asks for `VIB_BASELINE_20` and `ERR_COUNT_3`, while the merged `seed.sql` and the team decision of 6 Dec use `VIB_BASELINE_30`. No threshold was changed: this is listed for the group to confirm.
+- **Evidence:** 268 backend tests pass (1 skipped), including `test_team_alert_rules.py`, `test_result_cache.py` and the new security tests. On a copy of a v6 database the full upgrade (team rules, 007, 008) and the full rollback leave every table and the schema identical to the original.

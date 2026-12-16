@@ -265,6 +265,6 @@ async function episode(host, id, signal) {
       ${d.predictive_signal.breaches.length ? `breaches: ${d.predictive_signal.breaches.map(esc).join(", ")}` : "no rule breach"} · task ${esc(d.predictive_signal.task_kind || "none")}
       <br><span class="hint">${esc(d.predictive_signal.note)}</span></div>` : ""}
     ${d.related_failure ? `<p class="hint">Recorded failure #${d.related_failure.failure_event_id} at ${esc(d.related_failure.ts)} (${esc(d.related_failure.component_code)}).</p>` : ""}
-    <div class="detail-links"><a class="btn small" href="#/machine/${e.machine_id}/sensors">Sensor charts</a><a class="btn small" href="#/machine/${e.machine_id}/lifecycle">Lifecycle</a></div>`;
+    <div class="detail-links"><a class="btn small" href="#/machine/${e.machine_id}/sensors">Sensor charts</a><a class="btn small" href="#/machine/${e.machine_id}">Machine details</a></div>`;
   void toast;
 }

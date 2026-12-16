@@ -11,6 +11,8 @@ Time model (one rule for every module):
     happened later must ask for it explicitly (retrospective=1) and are
     labelled as such in the response.
 """
+import threading
+import time
 from datetime import date, datetime, timedelta
 
 import predictive
@@ -34,6 +36,53 @@ PROVENANCE = {
 }
 
 PERIODS = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "all": None}
+
+
+def db_state(db_path=None):
+    """(path, size, mtime) of the database file and of its -wal file: changes whenever a write is committed."""
+    import os
+    p = db_path if db_path is not None else DB_PATH
+    if p is None:
+        return None
+    out = [str(p)]
+    for f in (str(p), str(p) + "-wal"):
+        try:
+            st = os.stat(f)
+            out += [st.st_size, st.st_mtime_ns]
+        except OSError:
+            out += [None, None]
+    return tuple(out)
+
+
+_CACHE = {}
+_CACHE_LOCKS = {}
+_CACHE_GUARD = threading.Lock()
+CACHE_TTL = 600
+CACHE_MAX = 32
+
+
+def cached(name: str, args: tuple, compute, db_path=None, ttl: int = CACHE_TTL) -> dict:
+    """Result cache for expensive public GETs (risk evaluation, OEE, integrity check). Keyed on the endpoint, its
+    validated arguments and the database file state, so any committed write recomputes; one lock per endpoint, so
+    simultaneous identical requests run the computation once instead of all at the same time."""
+    state = db_state(db_path)
+    if state is None:
+        return {**compute(), "cached": False}
+    key = (name, args, state)
+    with _CACHE_GUARD:
+        lock = _CACHE_LOCKS.setdefault(name, threading.Lock())
+    with lock:
+        hit = _CACHE.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return {**hit[1], "cached": True, "cached_age_s": round(time.time() - hit[0])}
+        out = compute()
+        with _CACHE_GUARD:
+            for k in [k for k in _CACHE if k[0] == name and k[2] != state]:
+                del _CACHE[k]                       # results for an older file state are useless
+            if len(_CACHE) >= CACHE_MAX:
+                del _CACHE[min(_CACHE, key=lambda k: _CACHE[k][0])]
+            _CACHE[key] = (time.time(), out)
+        return {**out, "cached": False}
 
 
 class BadRequest(Exception):

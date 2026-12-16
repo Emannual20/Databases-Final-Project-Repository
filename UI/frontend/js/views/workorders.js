@@ -12,9 +12,13 @@
 // allows), the CHECK constraints decide which fields a status needs, and
 // Q7's rule (technicians covering the machine's plant) is checked again on
 // the server. When the database refuses, its own message is shown
-// unchanged. Public visitors can read; every write needs an administrator.
+// unchanged. Public visitors can read; every write needs an administrator,
+// except that the technician a work order is assigned to may move it to
+// planned (to themselves), in progress, waiting for parts or done (the server
+// checks the assignment again inside the write transaction; closing stays an
+// administrator sign-off).
 import { getJSON, url, API } from "../api.js";
-import { csrfToken, isAdmin, sessionLost } from "../auth.js";
+import { csrfToken, isAdmin, isTechnician, technician, sessionLost } from "../auth.js";
 import { esc, errorBlock, loadingBlock, empty, dataTable, toast } from "../components.js";
 
 const LABEL = { requested: "requested", planned: "planned", in_progress: "in progress", waiting_parts: "waiting for parts",
@@ -88,6 +92,8 @@ async function loadList(root, signal) {
   } catch (e) { if (!signal.aborted) box.innerHTML = errorBlock(e); }
 }
 
+const SOURCE = { reading: "immediate telemetry alert", checkin: "historical predictive alert" };
+
 async function loadForm(root, signal) {
   const box = root.querySelector("#wo-create");
   try {
@@ -105,8 +111,10 @@ async function loadForm(root, signal) {
       <label class="field">2. Title (required)<input name="title" maxlength="200" required placeholder="e.g. Inspect spindle vibration"></label>
       <label class="field">Description<textarea name="description" rows="2" maxlength="2000"></textarea></label>
       <label class="field">Raised from<select name="alert_id"><option value="">an operator report</option>
-        ${d.alerts.map((a) => `<option value="${a.alert_id}">alert #${a.alert_id} · ${esc(a.triggered_ts)} · ${esc(a.status)}</option>`).join("")}</select>
-        ${d.alerts.length ? "" : `<span class="hint">This machine has no alerts, so the work order is raised from an operator report.</span>`}</label>
+        ${d.alerts.map((a) => `<option value="${a.alert_id}" title="${esc(a.message)}">alert #${a.alert_id} · ${esc(SOURCE[a.origin] || "")} · ${esc(a.rule_code || "")} · ${esc(a.triggered_ts)} · ${esc(a.status)} · ${esc((a.message || "").length > 60 ? a.message.slice(0, 59) + "…" : a.message)}</option>`).join("")}</select>
+        ${d.alerts.length ? `<span class="hint">A machine can have one immediate telemetry alert and one historical predictive alert for the same rule:
+          two detection methods that may describe one physical problem. One work order is raised from one of them; the other alert
+          stays visible and is closed by its own system.</span>` : `<span class="hint">This machine has no alerts, so the work order is raised from an operator report.</span>`}</label>
       <label class="field">Technician<select name="technician_id"><option value="">assign later (requested needs no technician)</option>
         ${d.technicians.map((t) => `<option value="${t.technician_id}">${esc(t.technician)}: ${esc(t.specialty)}, ${esc(t.assignment)}</option>`).join("")}</select>
         <span class="hint">${d.technicians.length ? `Only technicians who cover ${esc(m.plant)} are listed (Q7). The server checks this again before saving.`
@@ -150,8 +158,13 @@ async function renderDetail(root, id, signal, flash = "") {
     ["Requested", esc(w.requested_ts)], ["Planned", esc(w.planned_ts || "—")], ["Started", esc(w.started_ts || "—")],
     ["Completed", esc(w.completed_ts || "—")], ["Closed", esc(w.closed_ts || "—")], ["Technician note", esc(w.technician_note || "—")]];
   const final = d.trigger_installed && d.allowed.length === 0;
+  const mine = isTechnician() && technician()?.technician_id === w.technician_id;
+  const techNote = !isTechnician() ? "" : mine
+    ? `<div class="notice">This work order is assigned to you. You can move it to planned, in progress, waiting for parts or done;
+       closing it is an administrator's sign-off. The database still decides which moves are legal.</div>`
+    : `<div class="notice warn">This work order is not assigned to you, so you cannot change it.</div>`;
   root.innerHTML = `
-    <p><a href="#/work-orders">← Work orders</a></p>
+    <p><a href="#/work-orders">← Work orders</a>${isTechnician() ? ` · <a href="#/">← My daily check-in</a>` : ""}</p>
     <div class="page-head"><div><div class="eyebrow">Work order</div><h1>#${w.work_order_id} ${chip(w.status)}</h1></div></div>
     ${flash}
     <div class="grid g2">
@@ -160,6 +173,7 @@ async function renderDetail(root, id, signal, flash = "") {
       <section class="panel"><div class="panel-head"><h3>Change status</h3></div><div class="panel-body">
         ${!d.trigger_installed ? `<div class="notice warn">This database does not have Person 5's status trigger; status changes are disabled.</div>` : ""}
         ${final ? `<div class="notice ok">This work order is <strong>${esc(LABEL[w.status])}</strong>, the last status. The database refuses every further change.</div>` : ""}
+        ${techNote}
         <form id="wo-s" class="form-grid" style="grid-template-columns:1fr" novalidate>
           <label class="field">New status<select name="status">
             <optgroup label="Allowed by the database">${d.allowed.map((s) => `<option value="${s}">${esc(LABEL[s])}</option>`).join("")}</optgroup>
@@ -168,19 +182,19 @@ async function renderDetail(root, id, signal, flash = "") {
           <label class="field">When (data time)<input name="event_ts" value="${esc(d.last_ts)}" maxlength="19">
             <span class="hint">YYYY-MM-DD HH:MM:SS: the planned, started, completed or closed time. Not earlier than the request (${esc(w.requested_ts)}).</span></label>
           <label class="field">Technician<select name="technician_id"><option value="">${w.technician ? `keep ${esc(w.technician)}` : "choose…"}</option>
-            ${d.technicians.map((t) => `<option value="${t.technician_id}">${esc(t.technician)}: ${esc(t.specialty)}, ${esc(t.assignment)}</option>`).join("")}</select>
+            ${mine ? "" : d.technicians.map((t) => `<option value="${t.technician_id}">${esc(t.technician)}: ${esc(t.specialty)}, ${esc(t.assignment)}</option>`).join("")}</select>
             <span class="hint">Used when moving to planned. Only technicians covering ${esc(w.plant)} (Q7).</span></label>
           <label class="field">Technician note<textarea name="technician_note" rows="2" maxlength="2000"></textarea>
             <span class="hint">Needed for done (a CHECK constraint refuses done without a note).</span></label>
           <div id="wo-msg"></div>
-          <div class="chips-row"><button type="submit" class="btn primary" data-admin="${ADMIN_MSG}" ${d.trigger_installed ? "" : "disabled"}>Change status</button>
+          <div class="chips-row"><button type="submit" class="btn primary" data-admin="${ADMIN_MSG}" ${mine ? "data-tech-ok" : ""} ${d.trigger_installed ? "" : "disabled"}>Change status</button>
             <span class="hint public-hint">Public demo: changing a status needs an administrator.</span></div>
         </form></div></section>
     </div>`;
   const f = root.querySelector("#wo-s");
   f.onsubmit = async (e) => {
     e.preventDefault();
-    if (!isAdmin()) return;
+    if (!isAdmin() && !mine) return;
     const v = (n) => f.elements[n].value.trim();
     const r = await post(`/api/work-orders/${id}/status`, { status: v("status"), event_ts: v("event_ts"),
       technician_id: v("technician_id") || null, technician_note: v("technician_note") });

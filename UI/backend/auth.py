@@ -32,6 +32,16 @@ Origin check in app.py.
 Throttling: 5 failed logins per client in 15 min, or 20 per username in
 15 min, block further attempts for 15 min (HTTP 429). nginx adds its own
 per-address limit on the login URL.
+
+Roles (group feedback, local proposal): admin_user.role is 'admin' (default,
+every existing account) or 'technician'. A technician account carries
+admin_user.technician_id, the stable primary key of the technician row in
+the application database (never a display name). The two databases are
+separate files, so there is no foreign key between them: app.py checks on
+every login and every request that the technician exists and is active.
+The two columns are added by _migrate() (idempotent, ALTER TABLE ADD COLUMN);
+reverting is ALTER TABLE admin_user DROP COLUMN for both after removing the
+technician accounts. One account per technician (partial unique index).
 """
 import base64
 import hashlib
@@ -115,11 +125,45 @@ def db_path() -> Path:
     return Path(app.DB_PATH).with_name(Path(app.DB_PATH).stem + "-auth.db")
 
 
+ROLES = ("admin", "technician")
+_migrate_lock = threading.Lock()
+
+ROLE_DDL = [
+    "ALTER TABLE admin_user ADD COLUMN role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'technician'))",
+    "ALTER TABLE admin_user ADD COLUMN technician_id INTEGER CHECK (technician_id IS NULL OR technician_id > 0)",
+]
+ROLE_GUARDS = """
+CREATE UNIQUE INDEX IF NOT EXISTS ux_admin_user_one_account_per_technician
+    ON admin_user (technician_id) WHERE technician_id IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS trg_admin_user_role_insert BEFORE INSERT ON admin_user
+    WHEN (NEW.role = 'technician') <> (NEW.technician_id IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT, 'a technician account needs technician_id; an administrator account has none'); END;
+CREATE TRIGGER IF NOT EXISTS trg_admin_user_role_update BEFORE UPDATE OF role, technician_id ON admin_user
+    WHEN (NEW.role = 'technician') <> (NEW.technician_id IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT, 'a technician account needs technician_id; an administrator account has none'); END;
+"""
+
+
+def _migrate(conn):
+    """Add the role columns to an auth database created before roles existed (idempotent, checked on every
+    connection: a cheap PRAGMA, and correct even when a file is replaced at the same path)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(admin_user)")}
+    if "role" not in cols or "technician_id" not in cols:
+        with _migrate_lock:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(admin_user)")}
+            with conn:
+                for ddl, col in zip(ROLE_DDL, ("role", "technician_id")):
+                    if col not in cols:
+                        conn.execute(ddl)
+    conn.executescript(ROLE_GUARDS)
+
+
 def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(db_path(), timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
 
 
@@ -191,6 +235,31 @@ def set_password(username: str, password: str) -> None:
         conn.close()
 
 
+def set_technician_account(username: str, password: str, technician_id: int) -> None:
+    """Create or reset a technician's account, bound to technician.technician_id of the application database.
+    The caller (admin_cli, tests) checks that the technician exists; app.py checks it again on every request.
+    An existing administrator account is never turned into a technician account."""
+    check_password_policy(password)
+    if not isinstance(technician_id, int) or isinstance(technician_id, bool) or technician_id <= 0:
+        raise ValueError("technician_id must be a positive whole number")
+    h = hash_password(password)
+    conn = connect()
+    try:
+        with conn:
+            row = conn.execute("SELECT role FROM admin_user WHERE username = ?", (username,)).fetchone()
+            if row is not None and row["role"] != "technician":
+                raise ValueError(f"{username} is an administrator account; choose another name for the technician")
+            conn.execute("""INSERT INTO admin_user (username, password_hash, role, technician_id, created_ts, updated_ts)
+                            VALUES (?, ?, 'technician', ?, ?, ?)
+                            ON CONFLICT (username) DO UPDATE SET password_hash = excluded.password_hash,
+                                technician_id = excluded.technician_id, is_active = 1, updated_ts = excluded.updated_ts""",
+                         (username, h, technician_id, now_iso(), now_iso()))
+            conn.execute("UPDATE session SET revoked = 1 WHERE username = ?", (username,))
+            audit(conn, "cli", "technician_account_set", "admin_user", username, "ok", f"technician_id={technician_id}")
+    finally:
+        conn.close()
+
+
 def delete_user(username: str) -> bool:
     conn = connect()
     try:
@@ -216,7 +285,8 @@ def revoke_all() -> int:
 def list_users() -> list:
     conn = connect()
     try:
-        return [dict(r) for r in conn.execute("SELECT username, is_active, created_ts, updated_ts FROM admin_user ORDER BY username")]
+        return [dict(r) for r in conn.execute(
+            "SELECT username, role, technician_id, is_active, created_ts, updated_ts FROM admin_user ORDER BY username")]
     finally:
         conn.close()
 
@@ -261,14 +331,22 @@ def _client_hash(conn, client: str) -> str:
     return hmac.new(bytes.fromhex(row["value"]), client.encode(), hashlib.sha256).hexdigest()[:32]
 
 
+def _username_key(conn, username: str) -> str:
+    """What login_attempt keeps instead of the typed name: a keyed hash (same secret as the client hash). The
+    per-user throttle still works, but a password typed into the username field is never stored."""
+    return "u:" + _client_hash(conn, "user:" + username)
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _throttle(conn, client_h: str, username: str):
+def _throttle(conn, client_h: str, user_key: str):
     t = time.time()
     conn.execute("DELETE FROM login_attempt WHERE ts < ?", (t - 86400,))
-    for col, val, limit in (("client_hash", client_h, MAX_FAIL_CLIENT), ("username", username, MAX_FAIL_USER)):
+    # Rows written before usernames were hashed hold the typed text: remove them (they only fed the throttle).
+    conn.execute("DELETE FROM login_attempt WHERE username NOT LIKE 'u:%'")
+    for col, val, limit in (("client_hash", client_h, MAX_FAIL_CLIENT), ("username", user_key, MAX_FAIL_USER)):
         rows = conn.execute(f"SELECT ts FROM login_attempt WHERE {col} = ? AND success = 0 AND ts > ? ORDER BY ts",
                             (val, t - WINDOW)).fetchall()
         if len(rows) >= limit:
@@ -285,12 +363,14 @@ def login(username: str, password: str, client: str, old_token: str | None = Non
     try:
         with conn:
             ch = _client_hash(conn, client)
-            _throttle(conn, ch, username)
-        row = conn.execute("SELECT password_hash FROM admin_user WHERE username = ? AND is_active = 1", (username,)).fetchone()
+            uk = _username_key(conn, username)
+            _throttle(conn, ch, uk)
+        row = conn.execute("SELECT password_hash, role, technician_id FROM admin_user WHERE username = ? AND is_active = 1",
+                           (username,)).fetchone()
         ok = verify_password(password, row["password_hash"] if row else _dummy_hash()) and row is not None
         with conn:
             conn.execute("INSERT INTO login_attempt (ts, client_hash, username, success) VALUES (?, ?, ?, ?)",
-                         (time.time(), ch, username, int(ok)))
+                         (time.time(), ch, uk, int(ok)))
             if not ok:
                 audit(conn, username if row else "(unknown user)", "login", "session", None, "denied")
         if not ok:                                   # raised after the commit, so the failure is counted
@@ -303,7 +383,8 @@ def login(username: str, password: str, client: str, old_token: str | None = Non
                             VALUES (?, ?, ?, ?, ?, ?)""", (_token_hash(token), username, csrf, t, t, t + ABSOLUTE_SECONDS))
             conn.execute("DELETE FROM session WHERE expires_ts < ? OR (revoked = 1 AND last_seen_ts < ?)", (t, t - 86400))
             audit(conn, username, "login", "session", None, "ok")
-        return {"token": token, "username": username, "csrf_token": csrf, "expires_ts": t + ABSOLUTE_SECONDS}
+        return {"token": token, "username": username, "csrf_token": csrf, "expires_ts": t + ABSOLUTE_SECONDS,
+                "role": row["role"], "technician_id": row["technician_id"]}
     finally:
         conn.close()
 
@@ -314,7 +395,8 @@ def session_for(token: str | None) -> dict | None:
         return None
     conn = connect()
     try:
-        row = conn.execute("""SELECT s.token_hash, s.username, s.csrf_token, s.last_seen_ts, s.expires_ts, s.revoked
+        row = conn.execute("""SELECT s.token_hash, s.username, s.csrf_token, s.last_seen_ts, s.expires_ts, s.revoked,
+                                     u.role, u.technician_id
                               FROM session s JOIN admin_user u ON u.username = s.username AND u.is_active = 1
                               WHERE s.token_hash = ?""", (_token_hash(token),)).fetchone()
         t = time.time()
@@ -323,7 +405,8 @@ def session_for(token: str | None) -> dict | None:
         with conn:
             conn.execute("UPDATE session SET last_seen_ts = ? WHERE token_hash = ?", (t, row["token_hash"]))
         return {"username": row["username"], "csrf_token": row["csrf_token"],
-                "expires_ts": min(row["expires_ts"], t + IDLE_SECONDS)}
+                "expires_ts": min(row["expires_ts"], t + IDLE_SECONDS),
+                "role": row["role"], "technician_id": row["technician_id"]}
     finally:
         conn.close()
 

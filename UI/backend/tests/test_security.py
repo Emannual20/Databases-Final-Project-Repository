@@ -128,10 +128,15 @@ class SecurityTest(unittest.TestCase):
         self.assertEqual((status, s), (200, {"authenticated": False, "mode": "public"}))
 
     def test_04_docs_mark_every_write_as_administrator_only(self):
+        # Group feedback (local proposal): the one exception is the work-order status change, which the
+        # technician the work order is assigned to may also make (handler-checked, see test_technician_access).
+        staff_writes = {("POST", "/api/work-orders/{id}/status")}
         _, d, _ = self.req("GET", "/api/docs")
         for r in d["routes"]:
             if r["writes"]:
-                self.assertEqual(r["access"], "administrator", r)
+                expected = app.ACCESS_TEXT["staff"] if (r["method"], r["path"]) in staff_writes else "administrator"
+                self.assertEqual(r["access"], expected, r)
+        self.assertEqual({(m, p.replace("(\\d+)", "{id}")) for m, p in app.STAFF_ROUTES if m != "GET"}, staff_writes)
 
     def test_05_every_writable_route_is_covered_by_the_policy(self):
         for method, pattern, _h, write, *_ in app.ROUTES:
@@ -175,6 +180,32 @@ class SecurityTest(unittest.TestCase):
         self.assertEqual(status, 429, body)
         status, _, _, _ = adminsession.login(self.base, "owner", self.password, {"X-Real-IP": "198.51.100.8"})
         self.assertEqual(status, 200)                          # other clients are not locked out
+
+    def test_14_typed_usernames_are_not_stored_but_the_per_user_throttle_still_works(self):
+        typed = "Secret-typed-in-the-wrong-field-42"            # e.g. a password typed into the username box
+        self.assertEqual(adminsession.login(self.base, typed, "x" * 12, {"X-Real-IP": "198.51.100.20"})[0], 401)
+        a = sqlite3.connect(self.auth_db)
+        try:
+            stored = [r[0] for r in a.execute("SELECT username FROM login_attempt")]
+            self.assertTrue(stored and all(u.startswith("u:") for u in stored), stored)
+            self.assertFalse(any(typed in u for u in stored))
+            self.assertNotIn(typed, self.auth_db.read_bytes().decode("latin-1"))
+        finally:
+            a.close()
+        # per-user limit across many client addresses
+        for i in range(auth.MAX_FAIL_USER - 1):
+            adminsession.login(self.base, "owner", "nope-nope-nope", {"X-Real-IP": f"203.0.113.{i + 1}"})
+        self.assertEqual(adminsession.login(self.base, "owner", "nope-nope-nope", {"X-Real-IP": "203.0.113.200"})[0], 401)
+        status, _, _, _ = adminsession.login(self.base, "owner", self.password, {"X-Real-IP": "203.0.113.201"})
+        self.assertEqual(status, 429, "20 failures for one user lock that user, whatever the address")
+
+    def test_15_public_responses_reveal_no_server_paths_or_python_version(self):
+        status, body, headers = self.req("GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertNotIn("database", body)
+        self.assertNotIn(str(self.db.parent), json.dumps(body))
+        self.assertIsInstance(body["schema_version"], int)
+        self.assertNotIn("Python", headers.get("Server", ""))
 
     # ---- authorised writes -------------------------------------------------
     def test_20_admin_write_needs_the_csrf_token(self):

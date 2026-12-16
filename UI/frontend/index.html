@@ -21,25 +21,31 @@
   </script>
 </head>
 <body>
+  <!-- Handles for the automatically hiding bars: always reachable by mouse, touch, keyboard and screen reader. -->
+  <button class="handle handle-nav" id="nav-handle" type="button" aria-controls="sidenav" aria-expanded="false"
+          title="Show the menu"><span aria-hidden="true">☰</span><span class="handle-text">Menu</span></button>
+  <div class="handle-top" id="handle-top">
+    <button class="handle" id="top-handle" type="button" aria-controls="ctxbar" aria-expanded="false"
+            title="Show the filter bar (factory, machine, date, mode)"><span aria-hidden="true">⚲</span><span class="handle-text">Filters</span></button>
+    <span class="auth-slot compact"></span>
+  </div>
   <div class="shell" id="shell">
     <aside class="sidenav" id="sidenav" aria-label="Main navigation">
       <div class="sidenav-head">
-        <a href="#/overview" class="brand"><span class="brand-mark">MX</span><span class="brand-text">MachineX<small>Industrial intelligence</small></span></a>
-        <button class="icon-btn collapse-btn" id="collapse" aria-label="Collapse navigation" title="Collapse navigation">«</button>
+        <a href="#/" class="brand" title="Home: factory map of Germany"><span class="brand-mark">MX</span><span class="brand-text">MachineX<small>Industrial intelligence</small></span></a>
+        <button class="icon-btn pin-btn" type="button" data-pin="nav" aria-pressed="false"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M10.6 1.4 14.6 5.4 13.2 6.1 11.6 7.7 11.9 10.9 10.8 12 8.1 9.3 4.2 13.2 2.8 13.2 2.8 11.8 6.7 7.9 4 5.2 5.1 4.1 8.3 4.4 9.9 2.8Z" fill="currentColor"/></svg></button>
       </div>
       <nav class="navlist">
         <p class="nav-group">Overview</p>
         <a href="#/overview" data-nav="overview"><span class="ni">▦</span><span class="nt">Management overview</span></a>
         <a href="#/reports" data-nav="reports"><span class="ni">▤</span><span class="nt">Reports</span></a>
         <p class="nav-group">Plant floor</p>
-        <a href="#/" data-nav="map"><span class="ni">⌖</span><span class="nt">Factory map &amp; check-in</span></a>
+        <a href="#/" data-nav="map"><span class="ni">⌖</span><span class="nt" id="nav-map-label">Factory map</span></a>
         <a href="#/explorer" data-nav="explorer"><span class="ni">☰</span><span class="nt">Machine explorer</span></a>
         <a href="#/factory3d" data-nav="factory3d"><span class="ni">◈</span><span class="nt">3D factory</span></a>
-        <a href="#/network" data-nav="network"><span class="ni">⋔</span><span class="nt">Supply network</span></a>
         <p class="nav-group">Maintenance analytics</p>
         <a href="#/sensors" data-nav="sensors"><span class="ni">∿</span><span class="nt">Sensor analytics</span></a>
         <a href="#/predictive" data-nav="predictive"><span class="ni">✓</span><span class="nt">Predictive maintenance</span></a>
-        <a href="#/lifecycle" data-nav="lifecycle"><span class="ni">↦</span><span class="nt">Machine lifecycle</span></a>
         <a href="#/risk" data-nav="risk"><span class="ni">⚠</span><span class="nt">Risk &amp; reliability</span></a>
         <a href="#/work-orders" data-nav="workorders"><span class="ni">✎</span><span class="nt">Work orders</span></a>
         <a href="#/planning" data-nav="planning"><span class="ni">▣</span><span class="nt">Maintenance planning</span></a>
@@ -56,7 +62,7 @@
     </aside>
 
     <div class="workspace">
-      <header class="ctxbar" id="ctxbar" aria-label="Shared selection"></header>
+      <header class="ctxbar" id="ctxbar" aria-label="Shared selection: factory, machine, date and data mode"></header>
       <div class="crumbs" id="crumbs"></div>
       <main id="view" tabindex="-1"></main>
     </div>
