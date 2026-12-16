@@ -1,5 +1,7 @@
 # MachineX Industrial Intelligence — the extended application
 
+> **Current state (December 2026).** Installation and start commands: [main README](../../README.md#quick-start). Since the technician release the home page is the factory map, technicians sign in to a personal Daily check-in, and **Supply network** and **Machine lifecycle** are no longer part of the interface (their data, SQL and API remain); Risk & reliability shows the machine ranking only. See [technician access and interface changes](../GROUP-FEEDBACK-INTERFACE-AND-TECHNICIAN-ACCESS.md). The module list and test counts below describe the earlier extension.
+
 Originally reviewed on branch `feature/p7-machinex-interface` (Person 7); the current version is on `feature/alert-trigger-interface-integration` (see the [main README](../../README.md) for the complete setup). It contains, in
 this order: Person 5's branch `P5-Integrity-and-Automation` (T-13 … T-15,
 including the work-order status trigger T-14), Person 7's Datasette
