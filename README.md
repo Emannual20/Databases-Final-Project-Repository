@@ -103,7 +103,7 @@ Open **http://127.0.0.1:8014/**, click **Sign in** (top right, visible when the 
 uv run --project MachineX-schema python UI/backend/admin_cli.py --auth-db machinex-demo-auth.db set-technician petra.lange --technician-id 7 --db machinex-demo.db
 ```
 
-As `hsbi`, create a work order for a machine in one of Petra Lange's plants and assign her; signed in as `petra.lange`, the factory map then shows her Daily check-in. Troubleshooting and a guided tour are in the [user guide](docs/USER-GUIDE.md).
+As `hsbi`, open **Work orders** and create one for machine 17 with the request time `2015-03-31 06:00:00` and the technician Petra Lange. Signed in as `petra.lange` with the report day 31 March 2015, the factory map shows it in her Daily check-in. Troubleshooting and a guided tour are in the [user guide](docs/USER-GUIDE.md).
 
 ## Access roles
 
