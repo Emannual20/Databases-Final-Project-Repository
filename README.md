@@ -4,7 +4,7 @@
 
 MachineX helps a maintenance team decide which machine to visit first. It uses an SQLite database, ten SQL queries and two browser interfaces. The case is RICE & SHINE, a fictional manufacturer of agricultural machinery with five plants and 100 machines.
 
-**[Open the live demonstration](https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/)** (read-only for visitors) · **[Install and run it](MachineX-schema/README.md#quick-start)**
+**[Open the live demonstration](https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/)** (read-only for visitors) · **[Watch our presentation](https://drive.google.com/drive/folders/10OygVu3Mp85VrfZQCIxliLivmEmFsMXS)** · **[Install and run it](MachineX-schema/README.md#quick-start)**
 
 ![MachineX home page with a map of the five plants](docs/images/machinex-factory-map.png)
 

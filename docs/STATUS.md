@@ -26,10 +26,11 @@ On 31 December, the 154 database tests and 291 application tests ran without fai
 | 10 December | Evaluation, monthly report and error messages | Done |
 | 13 December | Project report (`report.md`, T-21) | Not in the repository |
 | 15 December | Demonstration plan and fallback video (T-22) | Not in the repository |
+| 15 December | Pitch (T-29) and rehearsals (T-30) | Done ([presentation video](https://drive.google.com/drive/folders/10OygVu3Mp85VrfZQCIxliLivmEmFsMXS)) |
 | 16 December | Final application version merged | Done |
 | 31 December | Documentation reorganised | Done |
 
-The repository has no record of the peer review (T-23), the live proofs (T-24, T-26), the pitch (T-29) or the rehearsals (T-30). This does not mean they did not happen.
+Dates up to 15 December are the planned due dates. The peer review (T-23) was dropped because it was not needed. The repository has no record of the live proofs (T-24, T-26).
 
 ## Outstanding work
 
