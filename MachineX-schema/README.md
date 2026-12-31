@@ -1,40 +1,104 @@
-# MachineX: maintenance intelligence for RICE & SHINE
+# MachineX: technical guide
 
-HSBI Databases final project (WS 2026/27), team of 9.
+This is the technical guide to MachineX: how to install, run and test it, and where everything is. For the project as a submission, see the [main README](../README.md).
 
-RICE & SHINE builds rice transplanters, grain drills and combine headers in five small plants. Its technicians inspect machines by the calendar, so they check healthy machines while degrading ones fail without warning. MachineX loads a year of hourly sensor data for 100 machines into one SQLite file and ranks the machines that drift furthest from their own normal, so the technician goes to the right machine first.
+MachineX loads one year of hourly sensor data for 100 machines into SQLite. It ranks the machines that differ most from their own normal behaviour, opens alerts and manages the resulting maintenance work.
 
-Start here: [story](docs/story.md) · [case brief](docs/case-brief.md) · [charter](docs/charter.md) · [requirements and dates](docs/requirements.md) · [backlog](docs/backlog.md) · [team](docs/team.md)
+- [Quick start](#quick-start)
+- [Two interfaces](#two-interfaces)
+- [What is where](#what-is-where)
+- [Database and alerts](#database-and-alerts)
+- [Access roles](#access-roles)
+- [Testing](#testing)
+- [Technology](#technology)
+- [Documentation](#documentation)
 
-## Rebuild in three commands
+## Quick start
 
-You need [uv](https://docs.astral.sh/uv/). From the project folder:
+You need **Git**, **[uv](https://docs.astral.sh/uv/)** (it installs Python 3.12+ if necessary), about 1 GB of disk space and an internet connection for the first data download (about 80 MB). Install uv in PowerShell with `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` (macOS/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`), then open a new terminal.
 
+### 1. Get the code and build the database
+
+These commands are for Windows PowerShell. They are the same on macOS and Linux.
+
+```powershell
+git clone https://github.com/Emannual20/Databases-Final-Project-Repository.git
+cd Databases-Final-Project-Repository\MachineX-schema
+uv sync
+uv run python ingest.py
 ```
-uv sync                          # 1. install Python dependencies (Datasette)
-uv run python ingest.py          # 2. download the data (first run only) and build machinex.db
-uv run python serve.py --open    # 3. open the database and all queries in the browser
+
+`ingest.py` downloads the five CSV files of the public dataset (checked against SHA-256 checksums), builds `machinex.db` and loads 876,100 readings in about a minute. Running it again adds 0 rows.
+
+### 2. Open the course interface
+
+Run this from `MachineX-schema`:
+
+```powershell
+uv run python serve.py --open
 ```
 
-Step 2 downloads about 80 MB the first time and the load takes about a minute. Running it again adds 0 rows. To start over, use `uv run python ingest.py --rebuild`.
+The browser opens http://127.0.0.1:8001/. Open **Q1**, enter `as_of` = `2015-03-31 06:00:00` and leave `plant` empty: Machining Centre 3 in Gütersloh comes first. Stop the server with **Ctrl+C**.
 
-In the browser, open **Q1** and enter `as_of` = `2015-03-31 06:00:00`, leaving `plant` empty. Machining Centre 3 in Gütersloh comes first. It fails the next morning.
+### 3. Create the application databases
 
-Work orders are under **Menu → Work orders**. `--open` signs this browser in, so it can create and change them; any other browser can only read. For a rehearsal, serve a copy: `uv run python serve.py --db demo/machinex.db --open` (see the [interface guide](docs/interface/INTERFACE-GUIDE.md)).
+The application works on its own copy and never changes `machinex.db`. Start in `MachineX-schema`:
 
-## Run the tests
-
+```powershell
+cd ..
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --source MachineX-schema/machinex.db --db machinex-app.db --v5
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --db machinex-app.db --v6
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --db machinex-app.db --v7
+uv run --project MachineX-schema python UI/backend/industrial/migrate.py --db machinex-app.db --v8
+uv run --project MachineX-schema python tools/demo/coexistence_demo_db.py --source machinex-app.db --out machinex-demo.db --source-aware --record-tasks
 ```
-uv run python -m unittest discover -s tests -v
+
+Run the migrations in this order. The last command makes a separate demonstration copy, `machinex-demo.db`, in which both alert systems have processed the week before 31 March 2015. To start again, delete the `.db` files and repeat this step.
+
+### 4. Create a local administrator
+
+This step needs an interactive terminal: PowerShell, Windows Terminal or cmd.
+
+```powershell
+uv run --project MachineX-schema python UI/backend/admin_cli.py --auth-db machinex-demo-auth.db set-password hsbi
 ```
 
-154 tests: the schema rules and triggers (`tests/test_schema.py`), the pipeline and queries (`tests/test_pipeline.py`), bound parameters against injection (`tests/test_injection.py`) and the interface, including its JSON and CSV endpoints (`tests/test_interface.py`). They use small fixtures and need no download.
+Type the password `riceandshine` twice. This is a **disposable local demonstration account**: it exists only in your local `machinex-demo-auth.db` (ignored by Git) and does not exist on the live demonstration.
 
-To see bad data being quarantined:
+### 5. Start the web application
 
+```powershell
+uv run --project MachineX-schema python UI/backend/app.py --port 8014 --db machinex-demo.db
 ```
-uv run python ingest.py --raw tests/fixtures/dirty --db demo.db --rebuild
+
+Open **http://127.0.0.1:8014/**, click **Sign in** (top right, visible when the top bar opens) and use `hsbi`. Choose **31 March 2015** as the report day. Stop the application with **Ctrl+C**; the same command starts it again with everything you recorded.
+
+### Optional: a technician account
+
+Each technician account is bound to a technician of the database (1 Tom Brown … 7 Petra Lange):
+
+```powershell
+uv run --project MachineX-schema python UI/backend/admin_cli.py --auth-db machinex-demo-auth.db set-technician petra.lange --technician-id 7 --db machinex-demo.db
 ```
+
+As `hsbi`, open **Work orders** and create one for machine 17 with the request time `2015-03-31 06:00:00` and the technician Petra Lange. Signed in as `petra.lange` with the report day 31 March 2015, the factory map shows it in the Daily check-in. Troubleshooting and a guided tour are in the [user guide](../docs/USER-GUIDE.md).
+
+### Start again from the beginning
+
+`uv run python ingest.py --rebuild` rebuilds the team database. To reset the web application, delete `machinex-app.db`, `machinex-demo.db` and their `-auth.db` files, then repeat steps 3 and 4.
+
+## Two interfaces
+
+MachineX has two interfaces. They are not duplicates, and both are needed.
+
+| Interface | Folder | Purpose |
+| --- | --- | --- |
+| Datasette | `MachineX-schema/` (this folder) | Official course interface with queries Q1-Q10 and work orders |
+| Web application | [`UI/`](../UI/README.md) | Maps, 3D factory, analytics, alerts and technician accounts |
+
+The [`interface/`](interface) folder contains the input checks and work-order code for Datasette. Its [README](interface/README.md) covers how to run it, the libraries and the contributors. The web application also uses the input checks.
+
+In Datasette, work orders are under **Menu → Work orders**. The browser opened with `--open` can create and change them. Other browsers can only read.
 
 ## What is where
 
@@ -51,6 +115,78 @@ uv run python ingest.py --raw tests/fixtures/dirty --db demo.db --rebuild
 | [`tests/`](tests) | Schema and pipeline tests, plus clean and dirty fixtures | Persons 1, 3 |
 | [`docs/`](docs) | Story, case brief, charter, schema, data contract, plan, team, AI log, benchmarks | everyone |
 | `data/raw/`, `*.db` | Downloaded data and built databases. **Not in Git**; the scripts rebuild them | |
+
+The [team page](docs/team.md) explains the person numbers.
+
+To see how faulty data is handled, load the test files into a separate database:
+
+```
+uv run python ingest.py --raw tests/fixtures/dirty --db demo.db --rebuild
+```
+
+## Database and alerts
+
+The team database has 17 tables and two triggers. One trigger opens alerts and the other refuses illegal work-order status changes. The web application uses its own copy with migrations 004 to 008, which has 38 tables.
+
+Two alert systems work side by side:
+
+| | Immediate alerts | Daily check-in |
+| --- | --- | --- |
+| Runs | When a reading is inserted | At 06:00 each morning |
+| Compares | One reading with a limit | The last 24 hours with the previous 7 days |
+| Finds | Sudden abnormal values | Gradual wear |
+
+See [database and alert systems](../docs/DATABASE-AND-ALERTS.md) for the details.
+
+## Access roles
+
+| Role | Can do | Cannot do |
+| --- | --- | --- |
+| **Public reader** (no sign-in) | Open every dashboard, map, chart, machine page, report and query form | Change any record; see any Daily check-in |
+| **Technician** | See only their own assigned work orders and planning entries in the Daily check-in; open each task; move their own work orders to planned, in progress, waiting for parts or done | See another technician's tasks (the server answers 403), close work orders, create records |
+| **Administrator** | Everything: work orders with Q7 coverage, assignments, status changes, maintenance plans, recording check-in tasks, managing immediate alerts, the technician workload view | — |
+
+Every permission is checked by the server (session, CSRF token, same origin) and again by the database (constraints and triggers). Passwords are stored only as scrypt hashes in a separate authentication file that is never committed.
+
+## Testing
+
+From the repository folder, after step 3 of the quick start:
+
+```powershell
+cd MachineX-schema; uv run python -m unittest discover -s tests; cd ..
+$env:MACHINEX_DEV_DB = "$PWD\machinex-app.db"
+uv run --project MachineX-schema python -m unittest discover -s UI/backend/tests
+uv run --no-project --with playwright python tools/e2e/test_e2e.py
+```
+
+On macOS or Linux set `export MACHINEX_DEV_DB="$PWD/machinex-app.db"`. The browser tests need Google Chrome. Results: team 154 tests, backend 291 (1 skipped on a fresh installation, explained in [testing](../docs/TESTING.md)), browser 22.
+
+## Technology
+
+| Technology | Used for |
+| --- | --- |
+| Python 3.12+ (standard library `http.server`, `sqlite3`) | Ingestion, migrations, the application backend |
+| SQLite and SQL | The database: schema, constraints, triggers, queries Q1–Q10, migrations |
+| Datasette | The official query interface (`serve.py`) |
+| DuckDB | The monthly report (`export.py`) |
+| HTML, CSS, JavaScript (ES modules, no build step) | The application frontend |
+| Apache ECharts · Three.js · Cytoscape.js · FullCalendar · Tabulator | Charts · 3D factory · ER diagram · planning calendar · machine explorer table |
+| uv | Python installation, dependencies (`uv.lock`) and commands |
+| unittest · Playwright | Team and backend tests · browser tests in Google Chrome |
+
+The JavaScript libraries are bundled in `UI/frontend/vendor/` (licences in [`THIRD_PARTY.md`](../THIRD_PARTY.md)); the application loads nothing from external sites. vis-timeline is still bundled but no page uses it since Machine lifecycle was removed.
+
+## Documentation
+
+| Topic | Documents |
+| --- | --- |
+| Case and plan | [Story](docs/story.md), [case brief](docs/case-brief.md), [charter](docs/charter.md), [requirements](docs/requirements.md), [backlog](docs/backlog.md) |
+| Database | [Schema](docs/schema.md), [ER diagram](docs/er-diagram.md), [data contract](docs/data-contract.md) |
+| Measurements | [Evaluation](docs/benchmarks/evaluation.md), [ingestion baseline](docs/benchmarks/ingest-baseline.md) |
+| Everything | [Documentation index](docs/README.md) |
+| Course interface | [Index of all topics](docs/interface/README.md), [guide](docs/interface/INTERFACE-GUIDE.md), [work orders](docs/interface/WORK-ORDER-WORKFLOW.md), [error handling](docs/interface/ERROR-HANDLING.md), [test report](docs/interface/TEST-REPORT.md) |
+| Web application | [Overview](../UI/README.md), [user guide](../docs/USER-GUIDE.md), [technical documents](../docs/web-app/README.md) |
+| Team | [Roles](docs/team.md), [meeting notes](docs/SCRUM/README.md), [AI log](docs/ai-log.md) |
 
 ## Rules for this repository
 

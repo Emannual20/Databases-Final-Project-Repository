@@ -4,7 +4,7 @@ Maintenance planning calendar and technician scheduling.
 Planned work is stored in maintenance_plan (schema v4), a local planning
 layer kept SEPARATE from work_order, whose form and status triggers are
 assigned to teammates (backlog T-14, T-18). Integration notes are in
-docs/industrial-intelligence/integration.md.
+docs/web-app/development.md.
 
 Calendar sources, never mixed silently:
   * recorded maintenance and failures (historical_source; timestamps only,

@@ -2,7 +2,7 @@
 Measure, in headless system Chrome, how long each module takes from
 navigation until its content has rendered (no skeleton or spinner left).
 
-    python tools/perf/measure_pages.py --base http://127.0.0.1:8002 --out docs/industrial-intelligence/performance-pages.json
+    python tools/perf/measure_pages.py --base http://127.0.0.1:8002 --out docs/web-app/data/performance-pages.json
 
 Measured on this computer; median of 3 loads after a warm-up load.
 """

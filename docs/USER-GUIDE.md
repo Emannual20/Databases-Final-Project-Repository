@@ -1,6 +1,6 @@
 # MachineX user guide
 
-How to use MachineX after the [quick start](../README.md#quick-start): a guided tour, the technician and administrator workflows, and troubleshooting.
+How to use MachineX after the [quick start](../MachineX-schema/README.md#quick-start): a guided tour, the technician and administrator workflows, and troubleshooting.
 
 ## Kinds of information
 

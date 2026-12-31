@@ -1,6 +1,6 @@
 """
-Generate docs/industrial-intelligence/schema-er.md (Mermaid ER diagram from the
-database's own catalogue) and docs/industrial-intelligence/api.md (from the route
+Generate docs/web-app/schema-er.md (Mermaid ER diagram from the
+database's own catalogue) and docs/web-app/api.md (from the route
 table in UI/backend/app.py). Read-only on the database.
 
     python tools/docs/generate_docs.py --db C:/.../machinex-dev.db
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "UI" / "backend"))
-OUT = ROOT / "docs" / "industrial-intelligence"
+OUT = ROOT / "docs" / "web-app"
 
 
 def er(db: Path) -> str:

@@ -1,7 +1,7 @@
 """
 Measure API response times against a RUNNING local server (read-only GETs).
 
-    python tools/perf/measure.py --base http://127.0.0.1:8002 --runs 5 --out docs/industrial-intelligence/performance-measured.json
+    python tools/perf/measure.py --base http://127.0.0.1:8002 --runs 5 --out docs/web-app/data/performance-measured.json
 
 Every number written is a measurement on this computer (median, min and max
 of --runs sequential requests after one warm-up request). Nothing is estimated.

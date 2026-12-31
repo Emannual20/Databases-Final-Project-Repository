@@ -52,3 +52,15 @@ What an AI tool produced, what was wrong with it, what we changed, and the evide
   3. Its first edit to `test_devdb.py` was written back with the wrong encoding and turned `Gütersloh` into mojibake; five tests failed. The file was repaired byte by byte and the tests pass again.
   4. The Trello card T-13 asks for `VIB_BASELINE_20` and `ERR_COUNT_3`, while the merged `seed.sql` and the team decision of 6 Dec use `VIB_BASELINE_30`. No threshold was changed: this is listed for the group to confirm.
 - **Evidence:** 268 backend tests pass (1 skipped), including `test_team_alert_rules.py`, `test_result_cache.py` and the new security tests. On a copy of a v6 database the full upgrade (team rules, 007, 008) and the full rollback leave every table and the schema identical to the original.
+
+### 2026-12-31 · Sanjay · project reports and overview (written with Claude Code)
+
+- **Asked:** Claude Code to expand the overview, compile the features, learning goals and contributions, and then shorten and reword the project reports.
+- **It produced:** a new main README and technical guide, updates to the documents in `MachineX-schema/docs/`, `docs/` and `UI/`, `docs/Overview.md`, `docs/FEATURES.md`, `docs/LEARNING-GOALS.md`, `docs/CONTRIBUTIONS.md` and shorter, merged versions of the existing reports.
+- **What was wrong, and caught during the work:**
+  1. The contribution report credited the original user interface to Rayan, because the commit came from Rayan's account. Sanjay corrected this: Sebastian built it.
+  2. The main README described the product in detail instead of presenting the project as a submission. Sanjay asked for the technical part to move to the MachineX README.
+  3. The first contribution report listed a commit by Myo Min Lin as part of `main`, but it exists only on a separate branch.
+- **What we changed:** the credit in the reports, the split between the two READMEs, and the note that the work on that branch was not merged.
+- **Evidence:** a script checked that linked files and headings exist and that the cited commits are in the history. The test suites were not run again, because no code changed.
+- **Still to review:** each member checks their own contributions, and Isa checks the shortened reports.

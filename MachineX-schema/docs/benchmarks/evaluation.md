@@ -30,7 +30,7 @@ Measured on the real database (876,100 telemetry rows) — MacBook Air, Python 3
 `bench_q1.py`, Q1 at `as_of = 2015-03-31 06:00:00`, plant empty, 1 warm-up run then median of 5 — real database, MacBook Air, Python 3.14.0, SQLite 3.50.4:
 * **Without index:** `101.8 ms` — plan: `SCAN t USING INDEX sqlite_autoindex_telemetry_1` (reads every reading)
 * **With index:** `2.1 ms` — plan: `SEARCH t USING COVERING INDEX ix_telemetry_ts_machine_vib (ts>? AND ts<?)`
-Both return `Machining Centre 3` (`Gütersloh`) first. Jonathan's full index proof is in `index-proof.md` (T-16).
+Both return `Machining Centre 3` (`Gütersloh`) first. Jonathan's original index proposal and measurements (T-16) are in [commit `06ded6d`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/06ded6d).
 
 ## SQLite vs. DuckDB Monthly Report Comparison
 * **Command:** `uv run python export.py --db machinex.db --month 2015-03` (one command exports one-way Parquet from `failure_event`, `maintenance_event`, and `telemetry` monthly summary, prints the managing director report by plant and machine type, and runs the comparison) — MacBook Air, Python 3.14.0, SQLite 3.50.4

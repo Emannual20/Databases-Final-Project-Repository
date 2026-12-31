@@ -26,6 +26,8 @@ Each must-have has an *Accepted when* line. It describes what anyone can open or
 | 6 | Evaluation | Load throughput, database size, query plans and timings, SQLite vs DuckDB for the monthly report | `docs/benchmarks/evaluation.md` gives throughput, file size and timings, and every number names the laptop, Python and SQLite version it ran on. The DuckDB report (T-20) is a stretch goal and the first item to cut | T-19, T-20 | Jomarie (P6) | 10 Dec |
 | 7 | Reliability and an interface | Bad rows quarantined with a reason; missing file or wrong header stops with a clear message; Datasette with all queries as forms; a work-order form | Q1 runs from the browser; a work order can be created, moved and closed there, and an illegal move shows a clear message; a bad date, an unknown machine or an unknown plant shows an understandable message, with a screenshot of each case | T-09, T-18, T-27, T-26 | Htet, Lin (P3); Isa, Rayan (P7) | 2 Dec (sign-off), 8 Dec (form), 10 Dec (messages) |
 
+**Note, 31 December 2026:** `index-proof.md`, `report.md` and `demo-plan.md` are named in this plan but are not in the repository. The index results are in the [evaluation](benchmarks/evaluation.md).
+
 The *Board cards* column links each must-have to its cards on the team's Trello board (Rice Engineering). Dates and acceptance lines follow the cards; if a card moves, this table and the Revisions list are updated together.
 
 ## Systems that broke the classic stack (Module 7, Appendix B)

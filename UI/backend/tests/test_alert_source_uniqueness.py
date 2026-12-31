@@ -1,6 +1,6 @@
 """
 Source-aware duplicate prevention (migration 008, local proposal;
-docs/SOURCE-AWARE-ALERT-INTEGRATION-REPORT.md).
+docs/DATABASE-AND-ALERTS.md).
 
 One active alert per machine, per rule, per SOURCE:
   * source "telemetry trigger"  = alert.telemetry_id IS NOT NULL (Person 5's T-15 trigger);

@@ -28,7 +28,7 @@ We replay the data for Tuesday 31 March 2015 at 06:00. At that moment, MachineX 
 
 ## What the user sees
 
-[CHECK with Person 7] The interface shows the floor of each plant, with every machine drawn in its place. Each machine has a simple colour: green when everything is normal, yellow when it starts to drift, and red when it needs a technician. When Tom selects a machine, a panel opens with its current values, its recent errors and its last maintenance, similar to choosing a character in a video game and looking at its stats. The limits for each colour are stored in the database, not in the code, so they can be adjusted without changing the program. The goal is not to make maintenance look like a game, but to make the state of a whole plant readable at a glance.
+The interface shows the floor of each plant, with every machine drawn in its place. Each machine has a simple colour: green when everything is normal, yellow when it starts to drift, and red when it needs a technician. When Tom selects a machine, a panel opens with its current values, its recent errors and its last maintenance, similar to choosing a character in a video game and looking at its stats. The limits for each colour are stored in the database, not in the code, so they can be adjusted without changing the program. The goal is not to make maintenance look like a game, but to make the state of a whole plant readable at a glance.
 
 ## Why it matters
 

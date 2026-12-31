@@ -3,7 +3,7 @@
 // Nothing here computes an alert: the rows were written by Person 5's database
 // trigger (T-15, one inserted reading breached a rule) or recorded by the daily
 // check-in (24 h average vs 7-day baseline). Neither is a work order.
-// Two systems, two lifecycles (docs/ALERT-SYSTEM-COEXISTENCE-REPORT.md):
+// Two systems, two lifecycles (docs/DATABASE-AND-ALERTS.md):
 //   immediate alerts (trigger)  -> an administrator acknowledges / resolves / dismisses them here
 //                                  (POST /api/alerts/<id>/status); never closed automatically;
 //   check-in tasks (predictive) -> Record tasks and the technician's tick in Factory check-in.

@@ -1,7 +1,7 @@
 /* =====================================================================
    MachineX industrial design system (loaded after the original style.css)
    Light and dark themes are both selected values, not an automatic flip.
-   Chart colours follow docs/industrial-intelligence/design.md (validated palette).
+   Chart colours use a validated palette.
    ===================================================================== */
 :root {
   color-scheme: light;

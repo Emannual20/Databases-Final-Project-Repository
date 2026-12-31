@@ -1,128 +1,47 @@
-# How to run MachineX 🚀
+# Beginner instructions
 
-Follow these steps one by one. Don't skip any!
----
+These steps help you start the MachineX web application if you have not used a command line before. The commands are in the [quick start](../MachineX-schema/README.md#quick-start), so there is only one version to keep up to date.
 
-## What you need first
+## 1. Open a terminal
 
-1. **Python** must be on your computer.
-   - Not sure? Do step 2 below, then type `python --version` and press **Enter**.
-   - If you see something like `Python 3.11.0`, you're good! ✅
-   - If you see an error, ask a install Python from <https://www.python.org/downloads/>.
-     When installing, tick the box that says **"Add Python to PATH"**.
-
-2. **The project folder** (`Databases-Final-Project-Repository`) must be on your computer.
-
----
-
-## Step 1: Open a terminal 🖥️
-
-A terminal is a window where you type commands.
-
-**Easiest way, with VS Code:**
 1. Open the project folder in VS Code.
-2. At the top, click **Terminal** → **New Terminal**.
-3. A box opens at the bottom of the screen. That's your terminal!
+2. Choose **Terminal**, then **New Terminal**.
 
----
+A panel opens at the bottom of the window. Type or paste commands there and press **Enter**.
 
-## Step 2: Check the database exists 🗄️
+## 2. Set up the project once
 
-The program needs a file called `machinex.db`. Look inside the folder `MachineX-schema`.
+Follow steps 1, 3 and 4 of the [quick start](../MachineX-schema/README.md#quick-start). They download the data, create the databases and add a local administrator account. Step 2 opens the separate course interface, so you can skip it.
 
-- **You see `machinex.db`?** Great, go to Step 3. ✅
-- **You don't see it?** Type these two lines in the terminal, pressing **Enter** after each:
+Run the commands in the order shown, and wait for each one to finish. The first download is about 80 MB.
 
-  ```
-  cd MachineX-schema
-  uv run python ingest.py
-  ```
+## 3. Start the application
 
-  ⏳ Wait. It downloads the data and can take a few minutes. When it's done, type this and press **Enter** to go back:
+Run the command in step 5 of the quick start from the main project folder. Then open <http://127.0.0.1:8014/> in your browser.
 
-  ```
-  cd ..
-  ```
+Keep the terminal open. Closing it stops the application.
 
-  (If it says `uv` is not found, ask a teammate. `uv` is a tool you only need for this one step.)
+## 4. Look around
 
----
+- Click a factory on the map to see its machines.
+- Click a machine to see its readings, errors and maintenance.
+- Move the pointer to the top or left edge of the screen to show the filters or menu.
+- Choose 31 March 2015 as the report day to see the main example.
 
-## Step 3: Start the program ▶️
+You can view everything without an account, except the daily check-in. The [user guide](../docs/USER-GUIDE.md) has a full tour.
 
-Make sure you're in the main project folder, then type this and press **Enter**:
+## 5. Stop the application
 
-```
-python UI/backend/app.py
-```
+Click inside the terminal and press **Ctrl+C**. To start again, repeat step 3.
 
-You should see:
+## If something goes wrong
 
-```
-MachineX UI on http://127.0.0.1:8000
-```
-
-🎉 The program is running!
-
-⚠️ **Don't close the terminal.** If you close it, the program stops.
-
----
-
-## Step 4: Open it in your browser 🌐
-
-1. Open your web browser (Chrome, Edge, Firefox…).
-2. Type this in the address bar at the top and press **Enter**:
-
-   ```
-   http://127.0.0.1:8000
-   ```
-
-You don't need to start the frontend yourself. The command from Step 3 runs both the backend and the frontend.
-
----
-
-## Step 5: Use it 🖱️
-
-**✅ The daily check-in (left side of the first screen)**
-This is the to-do list for the technicians. Every morning the computer checks all 100 machines and lists the ones that need a visit:
-- 🔴 **Maintenance** = this machine will probably break very soon. Go first!
-- 🟡 **Inspection** = something looks a bit strange. Go and have a look.
-
-Each task tells you **which machine**, **which site**, **what is wrong**, **what to bring**, and **who should go** 👷.
-When you have checked the machine, **tick the box** ☑️. Ticked tasks turn grey.
-The data is from 2015, so use **◀ ▶** or the calendar to pick the day. It starts on **31 March 2015**.
-
-**🗺️ The map (right side of the first screen)**
-You see a map of Germany with the 5 factories. The coloured circle on a factory shows how many tasks are open there. Click a factory's white box, for example **Gütersloh**.
-
-**🏭 The factory floor**
-Each coloured square is one machine. Same colour = same kind of machine (the legend at the top tells you which). A red **!** or yellow **?** on a square means that machine is on today's check-in list. Click a square and a panel slides in with its tasks and **everything** about that machine. Click **✕ Close** (or press **Esc**) to close it.
-
-**📋 The View button (top right)**
-This shows all the machines as lists: click a site, then a machine, to see its details.
-
-**🏠 Going back**
-Click **🏠 Sites map** or **← All sites** to go back to the map. The browser's back button works too.
-
-At the top, a green **"connected"** message means everything works. ✅
-
----
-
-## Step 6: Stop the program ⏹️
-
-Click inside the terminal and press **Ctrl + C** (hold `Ctrl`, then press `C`).
-
-To start it again later, just do Step 3 again.
-
----
-
-## Something went wrong? 🛠️
-
-| What you see | What to do |
+| Message or problem | What to do |
 | --- | --- |
-| `python is not recognized` | Python isn't installed, or "Add Python to PATH" wasn't ticked. Reinstall Python and tick that box. |
-| `Database not found` | You skipped Step 2. Go back and do it. |
-| `can't open file ... app.py` | You're in the wrong folder. Type `cd ..` and try again, or open the main project folder in VS Code. |
-| An error that says `address` or `port`, or the page looks wrong | Maybe the program is already running in another terminal. Close the other terminals, or start on another number: `python UI/backend/app.py --port 8001`, then open `http://127.0.0.1:8001` |
-| The browser says **"can't reach this page"** | The program isn't running. Go back to Step 3 and keep the terminal open. |
-| A red **"backend not reachable"** message on the page | Same as above: start the program again (Step 3) and refresh the page (press **F5**). |
+| `uv` is not recognised | Install uv as shown in the quick start, then open a new terminal |
+| `Database not found` | Repeat step 2, and check that you are in the main project folder |
+| `can't open file` | You are in the wrong folder. Open a new terminal from the main project folder |
+| The port is already in use | Stop the other program, or use another port, such as `--port 8015` |
+| The browser cannot reach the page | Check that the application is still running in the terminal |
+
+More help is in the [troubleshooting section](../docs/USER-GUIDE.md#troubleshooting).

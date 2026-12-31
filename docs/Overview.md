@@ -1,15 +1,76 @@
-Project overview and objectives.
+# Project overview
 
-Installation Instrcutions:
-https://github.com/Emannual20/Databases-Final-Project-Repository/blob/main/README.md#quick-start
+MachineX is our final project for the Databases course at HSBI: an SQLite database, ten official SQL queries and a web application for the maintenance team of RICE & SHINE, a fictional manufacturer of agricultural machinery with five plants in Germany and 100 monitored machines.
 
-User Guide:
-https://github.com/Emannual20/Databases-Final-Project-Repository/blob/main/docs/USER-GUIDE.md#machinex-user-guide
+**[Live demonstration](https://buddybikes-hsbi.swedencentral.cloudapp.azure.com/machinex/)** (read-only for visitors)
 
-Schema Design & Architecture:
-Schema Deisgn: https://github.com/Emannual20/Databases-Final-Project-Repository/blob/main/docs/industrial-intelligence/schema-er.md#machinex-schema-v4-entity-relationship-diagrams
+## The problem
 
-Methodology: https://github.com/Emannual20/Databases-Final-Project-Repository/blob/main/docs/industrial-intelligence/methodology.md#methodology-definitions-and-formulas
+RICE & SHINE maintains its machines by the calendar. Technicians check healthy machines on a fixed route, while a machine that is slowly degrading goes unnoticed until it stops.
 
-Important Architectural and Technical Decisons:
-https://github.com/Emannual20/Databases-Final-Project-Repository/blob/main/docs/industrial-intelligence/integration-notes.md#integration-notes-limitations-and-what-was-not-built
+MachineX compares each machine with its own recent behaviour and answers one question every morning: **which machine should a technician visit first?** For 31 March 2015 at 06:00 it ranks Machining Centre 3 in Gütersloh first, with 3 errors in 24 hours and vibration 31.9 % above its 7-day baseline. Its components fail the next morning.
+
+## Objectives
+
+1. Store the company, sensor and maintenance data in one database whose schema rejects invalid data.
+2. Load the public 2015 dataset repeatably, without duplicates, and quarantine bad rows with a reason.
+3. Rank the machines that need attention, with a measured and indexed query.
+4. Detect both sudden abnormal readings and gradual wear.
+5. Turn a warning into a work order that follows a controlled workflow.
+6. Make all of this usable in a browser, safely and without writing SQL.
+
+## Who it is for
+
+| User | What they need |
+| --- | --- |
+| Maintenance technician | The machines to visit first, and their recent history |
+| Maintenance coordinator | Risks across all plants, open work orders, who covers which plant |
+| Managing director | A monthly summary of failures and maintenance |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    CSV[Public CSV files] --> I[ingest.py]
+    I -->|valid rows| DB[(machinex.db)]
+    I -->|bad rows| Q[quarantine table]
+    DB --> DS[Datasette: queries Q1-Q10 and work orders]
+    DB -->|migrated copy| APP[(machinex-app.db)]
+    APP --> UI[MachineX web application]
+    DB --> R[Parquet and DuckDB monthly report]
+```
+
+## Contributions
+
+| Member | Main area | Report |
+| --- | --- | --- |
+| Sanjay Pachan Maheshwari | Schema, ingestion, integration | [View contributions](CONTRIBUTIONS.md#sanjay-pachan-maheshwari) |
+| Sebastian Soon | Original interface, process and documentation | [View contributions](CONTRIBUTIONS.md#sebastian-soon) |
+| Myo Min Lin | Ingestion and data verification | [View contributions](CONTRIBUTIONS.md#myo-min-lin) |
+| Htet Naing | Data contract, fixtures, meeting records | [View contributions](CONTRIBUTIONS.md#htet-naing) |
+| Jonathan Behring | Queries and performance | [View contributions](CONTRIBUTIONS.md#jonathan-behring) |
+| Aron Grudaj | Integrity, alert rules and triggers | [View contributions](CONTRIBUTIONS.md#aron-grudaj) |
+| Jomarie Chris Manuel | Security and evaluation | [View contributions](CONTRIBUTIONS.md#jomarie-chris-manuel) |
+| Isa Babayev | Interface and extended application | [View contributions](CONTRIBUTIONS.md#isa-babayev) |
+| Slassi Rayan | Product, story, predictive maintenance | [View contributions](CONTRIBUTIONS.md#slassi-rayan) |
+
+## Find out more
+
+| Topic | Document |
+| --- | --- |
+| Installation | [Quick start](../MachineX-schema/README.md#quick-start) |
+| Using the application | [User guide](USER-GUIDE.md) |
+| What we built | [Feature report](FEATURES.md) |
+| What the project teaches | [Learning goals](LEARNING-GOALS.md) |
+| Database design | [Schema](../MachineX-schema/docs/schema.md), [ER diagram](../MachineX-schema/docs/er-diagram.md), [database and alerts](DATABASE-AND-ALERTS.md) |
+| Technical decisions | [Charter](../MachineX-schema/docs/charter.md), [web application development](web-app/development.md), [methodology](web-app/methodology.md) |
+| Security | [Security report](web-app/security.md) |
+| Testing and measurements | [Testing](TESTING.md), [evaluation](../MachineX-schema/docs/benchmarks/evaluation.md) |
+| Planning and team | [Requirements](../MachineX-schema/docs/requirements.md), [team](../MachineX-schema/docs/team.md), [SCRUM notes](../MachineX-schema/docs/SCRUM/README.md), [AI log](../MachineX-schema/docs/ai-log.md) |
+
+## Scope and limitations
+
+- The source data is public but simulated, and it does not state the sensor units.
+- Machine states, downtime and OEE are generated by our scenario generator and labelled *Sim* in the application.
+- The risk score is a heuristic ranking, not a probability of failure.
+- Machine learning and live machine connections were deliberately left out.

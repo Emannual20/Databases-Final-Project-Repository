@@ -1,5 +1,5 @@
 """
-Coexistence of the two alert systems (docs/ALERT-SYSTEM-COEXISTENCE-REPORT.md):
+Coexistence of the two alert systems (docs/DATABASE-AND-ALERTS.md):
 
   * immediate condition monitoring: Person 5's trigger trg_telemetry_check_alert_rules
     (T-15), each inserted reading against the rules for single readings;

@@ -323,7 +323,7 @@ class RegisterApiTest(Base):
         self.assertTrue(r["trigger_installed"])
 
     def test_daily_report_lists_only_checkin_tasks_and_keeps_their_evidence(self):
-        # Changed with the coexistence proposal (docs/ALERT-SYSTEM-COEXISTENCE-REPORT.md): the check-in's task list
+        # Changed with the coexistence proposal (docs/DATABASE-AND-ALERTS.md): the check-in's task list
         # holds only its own alerts (telemetry_id NULL). Before, the trigger's VOLT_HIGH_ABS alert appeared there as
         # a check-in task (labelled "reading"); it is now shown only in Recorded alerts as an immediate alert.
         report = app.annotate_evidence(self.conn, predictive.daily_report(self.conn, predictive.parse_day("2015-04-01")))

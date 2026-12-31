@@ -3,7 +3,7 @@ Lifecycle of IMMEDIATE alerts: the ones Person 5's database trigger
 (trg_telemetry_check_alert_rules, T-15) opens when a single telemetry
 reading breaches a rule. LOCAL PROPOSAL for group review: no requirement or
 backlog card defines who closes these alerts (see
-docs/ALERT-SYSTEM-COEXISTENCE-REPORT.md).
+docs/DATABASE-AND-ALERTS.md).
 
     POST /api/alerts/<id>/status   body {"status": ..., "at": "YYYY-MM-DD HH:MM:SS", "reason": ...}
 

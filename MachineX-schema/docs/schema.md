@@ -240,7 +240,7 @@ Unique: `(machine_id, ts, component_code)`.
 | alert_id | INTEGER | PK | |
 | machine_id | INTEGER | NOT NULL, FK | |
 | alert_rule_id | INTEGER | NOT NULL, FK to alert_rule | Rule that was breached |
-| telemetry_id | INTEGER | nullable, composite FK to telemetry | Triggering reading; NULL for derived/baseline alerts |
+| telemetry_id | INTEGER | nullable, composite FK to telemetry | Reading that opened the alert. The trigger always fills it in; alerts from the application's daily check-in leave it empty |
 | triggered_ts | TEXT | NOT NULL, valid date | Data time of the breach |
 | observed_value | REAL | nullable, numeric | Value that breached the rule |
 | message | TEXT | NOT NULL, not blank | Reason shown to the planner |
@@ -286,10 +286,10 @@ Unique: `(source_file, line_no)`, so re-loading a bad file does not quarantine i
 | No orphan records, same-machine consistency | Foreign keys incl. composite foreign keys (Person 1) |
 | A machine only in a plant that hosts its type | Composite foreign key `machine (model, plant_id)` to `plant_machine_type` (Person 1) |
 | At most one home plant per technician | Partial unique index `ux_technician_one_home_plant` (Person 1) |
-| Work orders only for technicians covering the machine's plant | **Not enforced yet.** Candidate trigger for Person 5; Q7 lists the right technicians meanwhile |
+| Work orders only for technicians covering the machine's plant | Not enforced by the schema. Both interfaces check it on the server, using the same rule as Q7 |
 | No duplicate readings/events, one active alert per rule | `UNIQUE` constraints and one partial unique index (Person 1) |
-| **Legal status transitions** (e.g. `requested` straight to `closed` is illegal) | **Triggers, Person 5.** `CHECK` can see only the new row, not the old status, so it cannot enforce transitions. |
-| Creating alerts when a reading breaches a rule | Alert logic/triggers (Person 5) |
+| **Legal status transitions** (e.g. `requested` straight to `closed` is illegal) | Trigger `trg_work_order_status_transitions` (Person 5). `CHECK` can see only the new row, not the old status, so it cannot enforce transitions. |
+| Creating alerts when a reading breaches a rule | Trigger `trg_telemetry_check_alert_rules` (Person 5). It is off during the first load |
 | Malformed CSV rows never reaching the database | Validation in `ingest.py` and the `quarantine` table (Persons 2 and 3). The CHECKs are the backstop: a row the contract misses but a CHECK rejects is quarantined too. |
 
 ## 6. Normalization
@@ -314,8 +314,8 @@ Unique: `(source_file, line_no)`, so re-loading a bad file does not quarantine i
 | `typeof()` CHECKs on numeric columns | SQLite would otherwise store text such as `'abc'` in a REAL column | Slightly slower inserts |
 | `ON DELETE RESTRICT` everywhere | History cannot be orphaned or silently deleted | Deleting needs deliberate order |
 | Composite foreign keys with `machine_id` | Same-machine consistency enforced by the database | Extra unique index on `telemetry`, `alert`, `work_order` |
-| Partial unique index on active alerts | One active alert per rule, no duplicates on re-import | Rule granularity may be refined with Person 5 |
-| No extra indexes in `schema.sql` beyond those created by `UNIQUE` | The table design stays fixed; Person 4's query indexes live in `indexes.sql` and `ingest.py` creates them after the load | Person 4 justifies them with before/after query plans (T-16) |
+| Partial unique index on active alerts | One active alert per rule, no duplicates on re-import | The web application's copy allows one per rule and alert system (migration 008) |
+| No extra indexes in `schema.sql` beyond those created by `UNIQUE` | The table design stays fixed; Person 4's query indexes live in `indexes.sql` and `ingest.py` creates them after the load | About 39.9 MB of extra storage, see the [evaluation](benchmarks/evaluation.md) |
 | Strict `>= 0` on sensors | Matches the data contract (negative = invalid) | Would reject legitimately negative sensors if that ever applied |
 
 ## 8. Scale and growth
@@ -332,27 +332,28 @@ A sixth plant or a new machine type means inserting rows into `plant`, `machine_
 - Sensor units are not specified by the source (see [data-contract.md](data-contract.md)).
 - The source data is a public, simulated dataset from 2015. Placing its machines in RICE & SHINE plants is a documented mapping, not real company data.
 - Timestamps are TEXT with no time-zone information.
-- Status *transitions* are not enforced by this file alone (Person 5's triggers).
+- The database does not check that a technician covers the machine's plant. The interfaces do.
 - `alert_rule` supports simple threshold and baseline-percent rules only.
 - The `component` list is fixed at four components; new components must be inserted before use.
-- `CHECK` expressions cost a little time on bulk inserts. Person 6's evaluation should record ingestion duration.
+- `CHECK` expressions cost a little time on bulk inserts. The [evaluation](benchmarks/evaluation.md) records the loading time.
 
-## 10. Open items to confirm with teammates
+## 10. Later changes
 
-| With | Question |
-|---|---|
-| Person 5 | Are the status lists and the extra columns (`acknowledged_ts`, `closed_ts`, lifecycle timestamps) what your triggers need? Is "one active alert per rule" the right duplicate rule? |
-| Person 2 | Done in `ingest.py`: `PRAGMA foreign_keys = ON`, `ON CONFLICT DO NOTHING`, `machine` loaded first. Please review. |
-| Person 3 | [data-contract.md](data-contract.md) now states ranges (`>= 0`), the timestamp format, `error1..5` / `comp1..4`, and the plant mapping. Quarantined rows go to the `quarantine` table. Please review. |
-| Person 4 | Which indexes does Q1 need? Q1 filters telemetry by a time window across all machines, which `UNIQUE (machine_id, ts)` cannot serve. Add an index only with before/after `EXPLAIN QUERY PLAN` evidence. |
-| Person 5 | Should a trigger refuse a work order whose technician does not cover the machine's plant? |
+The questions that were open in the first version have been settled:
+
+- The status lists and timestamps are used by both triggers.
+- `ingest.py` switches foreign keys on, skips existing rows and loads the machines first.
+- The data contract defines the valid ranges, codes and plant mapping.
+- `indexes.sql` contains the two indexes for Q1.
+
+One question remains: should a trigger also refuse a technician who does not cover the machine's plant?
 
 ## 11. Questions you may be asked (Person 1)
 
 1. **Which constraint would you add first, and what invalid record does it prevent?** The foreign key from `telemetry.machine_id` to `machine`. It prevents a reading for a machine that does not exist.
 2. **How does the schema know a machine is in the right plant?** The composite foreign key `(model, plant_id)` to `plant_machine_type`. A CNC machining centre in Frankfurt is rejected because Frankfurt does not machine parts.
 3. **How does the schema make re-loading safe?** `UNIQUE (machine_id, ts)` plus `ON CONFLICT DO NOTHING`.
-4. **Why are transitions not in your schema?** `CHECK` sees only the new row. Transitions need the old and new status, which is trigger territory (Person 5).
+4. **Why are transitions not a `CHECK`?** `CHECK` sees only the new row. Transitions need the old and new status, so a trigger in `schema.sql` handles them (Person 5).
 5. **What is the SQLite foreign-key gotcha?** Enforcement is off per connection until `PRAGMA foreign_keys = ON`.
 6. **What is a composite foreign key, and why are there four?** It links on two columns at once, one of them `machine_id`. Each link then provably stays within one machine (or, for `machine`, within a plant that hosts its type). The four are listed in "The schema in plain words".
 7. **Why 17 tables for this project?** Five hold company facts that the case brief describes (plants, machine types, products, supply), five are reference tables, four hold the loaded history, two hold the workflow, and one keeps rejected rows. Each answers a question in the case: where is a machine, which plants does a stop hurt, who can take the job, what did we reject.

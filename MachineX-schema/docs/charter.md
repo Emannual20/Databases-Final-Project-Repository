@@ -61,6 +61,8 @@ These are things a real maintenance system could have, but we chose not to build
 - Spare-parts purchasing and a parts stock ledger.
 - A PostgreSQL server or cloud copy.
 
+**What changed later:** the web application added user accounts and a hosted, read-only demonstration. The course version still runs locally on one SQLite file.
+
 ## 8. Roles
 
 See [team.md](team.md).

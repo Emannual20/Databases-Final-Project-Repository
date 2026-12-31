@@ -50,13 +50,13 @@ from datetime import date, datetime, timedelta
 
 from .common import BadRequest, rows
 
-GENERATOR_VERSION = "mx-opsgen/1.1"   # 1.1: D-10..D-13 corrections (see docs/industrial-intelligence/methodology.md)
+GENERATOR_VERSION = "mx-opsgen/1.1"   # 1.1: D-10..D-13 corrections (see docs/web-app/methodology.md)
 EPOCH = datetime(2014, 1, 1)
 SPECIALTY_OF_COMPONENT = {"comp1": "Electrical", "comp2": "Mechanical", "comp3": "Hydraulics", "comp4": "Vibration analysis"}
 
 # ---------------------------------------------------------------------
 # Parameters. Every number here is an ASSUMPTION for a fictional company,
-# documented in docs/industrial-intelligence/generator.md; none was measured.
+# documented in docs/web-app/methodology.md; none was measured.
 # Durations: [median minutes, lognormal sigma].
 # ---------------------------------------------------------------------
 _TWO_SHIFTS = [
