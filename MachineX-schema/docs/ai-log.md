@@ -89,7 +89,7 @@ Git shows the account that made a commit, which is not always the person who did
 - **What was wrong:** no error was recorded.
 - **Evidence:** [`test_injection.py`](../tests/test_injection.py) passes. The unsafe query returns all 100 machines and the safe one returns none ([evaluation](benchmarks/evaluation.md)).
 
-### 2026-11-27, 2026-12-03, 2026-12-19 and 2026-12-21 · Htet · meeting records and progress
+### 2026-11-30, 2026-12-03, 2026-12-19 and 2026-12-21 · Htet · meeting records and progress
 
 - **AI use:** very little. Most of the records were made by hand.
 - **Asked:** Claude Code, on Sanjay's laptop, to summarise and check who completed which tasks, and to follow the progress of the pushes to GitHub.
