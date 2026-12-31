@@ -29,16 +29,7 @@ MachineX compares each machine with its own recent behaviour and answers one que
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-    CSV[Public CSV files] --> I[ingest.py]
-    I -->|valid rows| DB[(machinex.db)]
-    I -->|bad rows| Q[quarantine table]
-    DB --> DS[Datasette: queries Q1-Q10 and work orders]
-    DB -->|migrated copy| APP[(machinex-app.db)]
-    APP --> UI[MachineX web application]
-    DB --> R[Parquet and DuckDB monthly report]
-```
+The source data is loaded into one SQLite database, which two browser interfaces use. See [architecture and database design](ARCHITECTURE.md).
 
 ## Contributions
 
@@ -62,8 +53,9 @@ flowchart LR
 | Using the application | [User guide](USER-GUIDE.md) |
 | What we built | [Feature report](FEATURES.md) |
 | What the project teaches | [Learning goals](LEARNING-GOALS.md) |
-| Database design | [Schema](../MachineX-schema/docs/schema.md), [ER diagram](../MachineX-schema/docs/er-diagram.md), [database and alerts](DATABASE-AND-ALERTS.md) |
-| Technical decisions | [Charter](../MachineX-schema/docs/charter.md), [web application development](web-app/development.md), [methodology](web-app/methodology.md) |
+| Architecture and database design | [Architecture](ARCHITECTURE.md), [schema](../MachineX-schema/docs/schema.md), [ER diagram](../MachineX-schema/docs/er-diagram.md), [database and alerts](DATABASE-AND-ALERTS.md) |
+| Technical decisions | [Decisions](DECISIONS.md), [web application development](web-app/development.md), [methodology](web-app/methodology.md) |
+| Status and milestones | [Project status](STATUS.md) |
 | Security | [Security report](web-app/security.md) |
 | Testing and measurements | [Testing](TESTING.md), [evaluation](../MachineX-schema/docs/benchmarks/evaluation.md) |
 | Planning and team | [Requirements](../MachineX-schema/docs/requirements.md), [team](../MachineX-schema/docs/team.md), [SCRUM notes](../MachineX-schema/docs/SCRUM/README.md), [AI log](../MachineX-schema/docs/ai-log.md) |

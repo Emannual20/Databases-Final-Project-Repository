@@ -2,7 +2,10 @@
 
 | Document | Contents |
 | --- | --- |
-| [Overview](Overview.md) | Problem, objectives, users and architecture |
+| [Overview](Overview.md) | Problem, objectives and users |
+| [Architecture](ARCHITECTURE.md) | System parts and database design |
+| [Decisions](DECISIONS.md) | Important technical decisions and reasons |
+| [Status](STATUS.md) | What is done, milestones and outstanding work |
 | [Features](FEATURES.md) | What we built |
 | [Learning goals](LEARNING-GOALS.md) | What the project teaches |
 | [Contributions](CONTRIBUTIONS.md) | What each member did |

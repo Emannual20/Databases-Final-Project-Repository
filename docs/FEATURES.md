@@ -110,10 +110,10 @@ The [AI log](../MachineX-schema/docs/ai-log.md) records these uses:
 | Member | Tool and task | Corrected or rejected |
 | --- | --- | --- |
 | Sanjay | Claude: schema v3, loader, queries, first documents | Wrong row counts after an error, and the date used for the Q1 example |
-| Myo Min Lin (draft) | Codex: review of the loader | Rejected the advice to use only one machine |
+| Myo Min Lin | Codex: review of the loader | Rejected the advice to use only one machine |
 | Rayan | Claude Code: *skipped* column in the loader | No error recorded |
-| Isa (draft) | Claude Code: alert systems | Conflicting rule IDs, old cached results and damaged text |
-| Sanjay | Claude Code: project documentation | Credit for the original interface, and the focus of the main README |
+| Isa | Claude Code: alert systems | Conflicting rule IDs, old cached results and damaged text |
+| Sebastian | Claude Code: project documentation | Credit for the original interface, and the focus of the main README |
 
 The other members have no entry, and most of the web application is not covered.
 

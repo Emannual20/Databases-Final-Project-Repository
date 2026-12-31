@@ -78,7 +78,7 @@ CREATE UNIQUE INDEX ux_alert_one_active_per_rule_source
 
 ## AI consultation and review
 
-Claude Code was used to make the two systems work together. Isa's entry in the [AI log](../MachineX-schema/docs/ai-log.md) is still a draft.
+Claude Code was used to make the two systems work together. See Isa's entry in the [AI log](../MachineX-schema/docs/ai-log.md).
 
 | Mistake found in review | Correction |
 | --- | --- |

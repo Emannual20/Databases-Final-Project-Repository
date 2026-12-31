@@ -28,7 +28,7 @@ Follow the [quick start](../MachineX-schema/README.md#quick-start). The applicat
 | `frontend/style.css`, `frontend/app.css` | Styles |
 | `frontend/js/main.js` | Page routes and navigation |
 | `frontend/js/views/` | One file for each page |
-| `frontend/vendor/` | JavaScript libraries, stored locally ([licences](../THIRD_PARTY.md)) |
+| `frontend/vendor/` | JavaScript libraries, stored locally ([licences](../THIRD_PARTY_NOTICES.md)) |
 
 ## Daily check-in
 

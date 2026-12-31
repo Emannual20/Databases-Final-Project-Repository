@@ -2,7 +2,7 @@
 
 This report shows what each member worked on. It was compiled from the Git history, [team.md](../MachineX-schema/docs/team.md), the [backlog](../MachineX-schema/docs/backlog.md), the [AI log](../MachineX-schema/docs/ai-log.md) and the project reports.
 
-Sanjay put it together with Claude Code. Entries marked "confirmed by" were confirmed by that teammate in the [contribution log](../MachineX-schema/docs/team.md#contribution-log).
+Sebastian put it together with Claude Code, on Sanjay's laptop. Entries marked "confirmed by" were confirmed by that teammate in the [contribution log](../MachineX-schema/docs/team.md#contribution-log).
 
 How to read it:
 
@@ -41,10 +41,11 @@ How to read it:
 
 **Recorded work**
 
-- Built the original user interface: site map, factory floor, list view and daily check-in page. It was committed from Rayan's account: [`d3adbe3`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/d3adbe3). The credit to Sebastian comes from Sanjay, because the Git history does not show it.
+- Built the original user interface: site map, factory floor, list view and daily check-in page. It was committed from Rayan's account: [`d3adbe3`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/d3adbe3).
 - Set up the first repository structure: [`809434d`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/809434d).
 - Added the first case brief and Sanjay's original schema files to the repository: [`54884d9`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/54884d9), [`64429e1`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/64429e1).
 - Created the project overview: [`819afab`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/819afab), [`9a046e2`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/9a046e2).
+- Reorganised the project documentation, with Claude Code. It was done on Sanjay's laptop and committed under Sanjay's name: [`9a66f28`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/9a66f28).
 - Wrote the introduction to the SCRUM notes: [`b45fddf`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/b45fddf).
 
 ## Myo Min Lin
@@ -112,7 +113,7 @@ Htet has no commits under their own account. Sanjay made the first commits of th
 - Added technician accounts, the map home page and auto-hiding bars after group feedback: [`2bf255d`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/2bf255d).
 - Rewrote the README and wrote the testing guide: [`7c21da7`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/7c21da7), [`1a8e863`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/1a8e863), pull request #12.
 
-The AI log contains a draft entry on the use of Claude Code for the alert integration.
+The AI log contains an entry on the use of Claude Code for the alert integration.
 
 ## Slassi Rayan
 

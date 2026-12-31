@@ -163,18 +163,35 @@ On macOS or Linux set `export MACHINEX_DEV_DB="$PWD/machinex-app.db"`. The brows
 
 ## Technology
 
+**Front end**
+
 | Technology | Used for |
 | --- | --- |
-| Python 3.12+ (standard library `http.server`, `sqlite3`) | Ingestion, migrations, the application backend |
-| SQLite and SQL | The database: schema, constraints, triggers, queries Q1–Q10, migrations |
-| Datasette | The official query interface (`serve.py`) |
-| DuckDB | The monthly report (`export.py`) |
-| HTML, CSS, JavaScript (ES modules, no build step) | The application frontend |
-| Apache ECharts · Three.js · Cytoscape.js · FullCalendar · Tabulator | Charts · 3D factory · ER diagram · planning calendar · machine explorer table |
-| uv | Python installation, dependencies (`uv.lock`) and commands |
-| unittest · Playwright | Team and backend tests · browser tests in Google Chrome |
+| HTML, CSS and JavaScript | The web application. No framework or build step is used |
+| Apache ECharts | Charts |
+| Three.js | 3D factory |
+| Cytoscape.js | ER diagram |
+| FullCalendar | Planning calendar |
+| Tabulator | Machine table |
+| Datasette templates (Jinja2) | Pages of the course interface |
 
-The JavaScript libraries are bundled in `UI/frontend/vendor/` (licences in [`THIRD_PARTY.md`](../THIRD_PARTY.md)); the application loads nothing from external sites. vis-timeline is still bundled but no page uses it since Machine lifecycle was removed.
+**Back end and data**
+
+| Technology | Used for |
+| --- | --- |
+| Python 3.12 or newer | Loader, migrations and web server. The web application uses only the standard library |
+| SQLite and SQL | Database, rules and queries |
+| Datasette | Course interface |
+| DuckDB and Parquet | Monthly report |
+
+**Tools**
+
+| Technology | Used for |
+| --- | --- |
+| uv | Installing Python and the libraries |
+| unittest and Playwright | Automated tests |
+
+The JavaScript libraries are stored in `UI/frontend/vendor/`, so the application loads nothing from other sites. Versions and licences are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Documentation
 
