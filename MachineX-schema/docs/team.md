@@ -17,7 +17,7 @@ GitHub accounts: [@Emannual20](https://github.com/Emannual20), [@isa-babayev-iba
 | 6 | Security and evaluation owner | B, proof | Jomarie | Injection demo test, `docs/benchmarks/evaluation.md`, the DuckDB monthly report | Show a string-built query being injected, then the bound version. |
 | 7 | Interface owner, **Pod C lead** | C, surface | Isa,Rayan | `serve.py` (Datasette canned queries), the work-order form | What happens when a row is missing or malformed? |
 | 8 | Product Owner and story | C, surface | Rayan,Sebastian | `docs/charter.md`, `docs/story.md`, `docs/requirements.md`, backlog priorities, the cut list | Why does this matter? What would you change if you started over? |
-| 9 | Process keeper, docs and demo | C, surface | Sebastian,Rayan | `docs/team.md`, `docs/backlog.md`, `README.md`, `docs/report.md`, `docs/demo-plan.md`, the fallback video | Rebuild it from the README, out loud. |
+| 9 | Process keeper, docs and demo | C, surface | Sebastian,Rayan | `docs/team.md`, `docs/backlog.md`, `README.md`, the fallback video | Rebuild it from the README, out loud. |
 
 ## Working rules
 

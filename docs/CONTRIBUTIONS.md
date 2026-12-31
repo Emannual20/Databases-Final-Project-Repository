@@ -87,6 +87,7 @@ Htet has no commits under their own account. Sanjay made the first commits of th
 
 - Added the alert rules and the trigger that opens an alert when a reading breaks a rule (T-13, T-15): [`76253f0`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/76253f0).
 - Added the trigger that refuses illegal work-order status changes, with tests (T-14): [`ea60662`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/ea60662).
+- Determined and rebalanced the weights for the [risk score](web-app/methodology.md#5-risk-score-heuristic-ranking-not-a-probability). They were committed with the web application.
 - Built an interactive demonstration of both triggers: [`fdbd5bb`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/fdbd5bb), pull request #7.
 
 ## Jomarie Chris Manuel

@@ -11,7 +11,7 @@ Each must-have has an *Accepted when* line. It describes what anyone can open or
 | Thu 3 Dec (Session 9) | Vertical slice runs end to end: CSV → `ingest.py` → `machinex.db` → Q1 in Datasette. Every member has a merged commit |
 | Thu 10 Dec (Session 10) | All seven must-haves have evidence in the repo. Peer review: another team rebuilds from the README. Fallback video recorded |
 | Sun 13 Dec | Feature freeze. Only fixes, docs and rehearsal after this |
-| Tue 15 Dec | Full timed rehearsal (10 min demo + 5 min questions). `docs/report.md` and `docs/demo-plan.md` complete |
+| Tue 15 Dec | Full timed rehearsal (10 min demo + 5 min questions). |
 | Thu 17 Dec (Session 11) | Fair |
 
 ## The seven must-haves
@@ -26,7 +26,7 @@ Each must-have has an *Accepted when* line. It describes what anyone can open or
 | 6 | Evaluation | Load throughput, database size, query plans and timings, SQLite vs DuckDB for the monthly report | `docs/benchmarks/evaluation.md` gives throughput, file size and timings, and every number names the laptop, Python and SQLite version it ran on. The DuckDB report (T-20) is a stretch goal and the first item to cut | T-19, T-20 | Jomarie (P6) | 10 Dec |
 | 7 | Reliability and an interface | Bad rows quarantined with a reason; missing file or wrong header stops with a clear message; Datasette with all queries as forms; a work-order form | Q1 runs from the browser; a work order can be created, moved and closed there, and an illegal move shows a clear message; a bad date, an unknown machine or an unknown plant shows an understandable message, with a screenshot of each case | T-09, T-18, T-27, T-26 | Htet, Lin (P3); Isa, Rayan (P7) | 2 Dec (sign-off), 8 Dec (form), 10 Dec (messages) |
 
-**Note, 31 December 2026:** `index-proof.md`, `report.md` and `demo-plan.md` are named in this plan but are not in the repository. The index results are in the [evaluation](benchmarks/evaluation.md).
+**Note, 31 December 2026:** The results planned for `index-proof.md` are in the [evaluation](benchmarks/evaluation.md).
 
 The *Board cards* column links each must-have to its cards on the team's Trello board (Rice Engineering). Dates and acceptance lines follow the cards; if a card moves, this table and the Revisions list are updated together.
 

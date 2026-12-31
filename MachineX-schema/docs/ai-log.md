@@ -20,10 +20,14 @@ What an AI tool produced, what was wrong with it, what we changed, and the evide
 | Schema v3, loader, queries and first documents | Claude | Sanjay | Tests, and loading the real data twice |
 | Review of the loader | Codex | Myo Min Lin | Compared with the project scope. Its main suggestion was rejected |
 | *Skipped* column in the loader | Claude Code | Rayan | Tests on faulty and real data |
+| Q1 analysis, indexing and some testing | GPT6-Astra | Jonathan | Query plans and timings before and after the index |
+| Sensor statistics, alert limits and risk weights | Gemini | Aron | Trying the limits and weights on the data |
+| Database tests, monthly report check and translation | ChatGPT | Jomarie | Checking the numbers, and a separate program |
 | Alert systems and corrections before release | Claude Code | Isa | Tests, and upgrade and rollback on a copy |
+| Summaries of completed tasks and progress | Claude Code | Htet | Not recorded |
 | Project documentation | Claude Code | Sebastian | Link check, Git history and corrections by the team |
 
-The entries below describe what was asked, what was wrong and what was changed. Htet, Jonathan, Aron and Jomarie have not added an entry. Most of the web application is also not covered.
+The entries below describe what was asked, what was wrong and what was changed. Most of the web application is not covered.
 
 ## Who did the work
 
@@ -60,6 +64,37 @@ Git shows the account that made a commit, which is not always the person who did
 - **What was checked:** only the summary block changed; on the dirty fixture the telemetry line shows 1 skipped (the planted duplicate) and 6 quarantined, 12 quarantined in total.
 - **Evidence:** 90 tests pass; on the real data the second run shows 0 inserted and every row skipped.
 - **To review:** Myo Min Lin (owner of ingest.py) checks the change in the pull request.
+
+### 2026-12-04 · Jonathan · T-12, T-16 Q1 analysis and index
+
+- **Asked:** GPT6-Astra to help check the Q1 analysis, to say whether an index made sense for this project and database, and to help with some testing.
+- **It produced:** a recommendation for an index with the machine first and the time second.
+- **What was wrong:** the column order did not fit Q1. Q1 looks at one time window across all machines, so with the machine first, SQLite still has to read every reading. When Jonathan questioned its reasoning, the AI corrected itself.
+- **What we changed:** the index now starts with the time: `telemetry (ts, machine_id, vibration)`. A second index on `error_event` also starts with the time ([`06ded6d`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/06ded6d)).
+- **Evidence:** the query plan changed from `SCAN` (reads every reading) to `SEARCH` (reads only the time window). In Jonathan's test with about 877,000 readings, the median time for Q1 fell from about 169 ms to 3.4 ms. On the real data it fell from 101.8 ms to 2.1 ms ([evaluation](benchmarks/evaluation.md)).
+
+### 2026-12-04 · Aron · T-13, T-15 alert limits and risk weights
+
+- **Asked:** Gemini to analyse the sensor data and recommend alert limits. The data has hundreds of thousands of rows, which would take many hours to read by hand. It was also asked to check our formula for the risk weights of the machines.
+- **It produced:** the mean, median and outliers of the sensor values, and suggestions for dangerous ranges.
+- **What was wrong:** the alarms were too sensitive. The weights also marked too many machines as high risk, although their values were still in a relatively safe range.
+- **What we changed:** Aron rebalanced the weights. The alarm limits were changed to suit the needs of the technicians and the expected output of the factories in the RICE & SHINE case ([`76253f0`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/76253f0)).
+- **Evidence:** the rules are in [`seed.sql`](../seed.sql), and the current weights, which were committed with the web application, are in the [methodology](../../docs/web-app/methodology.md#5-risk-score-heuristic-ranking-not-a-probability).
+
+### 2026-12-07 · Jomarie · T-17, T-19, T-20 database tests and monthly report
+
+- **Asked:** ChatGPT to write tests for the database, because writing complete tests alone was difficult with limited Python knowledge. Jomarie explained which tests were needed. He also used it to translate difficult English technical terms into Tagalog, his native language.
+- **It produced:** test code for the database and the monthly report ([`7d26f14`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/7d26f14)).
+- **What was checked:** the numbers were verified, and a separate program tested whether the output of the monthly report was correct.
+- **What was wrong:** no error was recorded.
+- **Evidence:** [`test_injection.py`](../tests/test_injection.py) passes. The unsafe query returns all 100 machines and the safe one returns none ([evaluation](benchmarks/evaluation.md)).
+
+### 2026-11-27, 2026-12-03, 2026-12-19 and 2026-12-21 · Htet · meeting records and progress
+
+- **AI use:** very little. Most of the records were made by hand.
+- **Asked:** Claude Code, on Sanjay's laptop, to summarise and check who completed which tasks, and to follow the progress of the pushes to GitHub.
+- **What was wrong:** no error was recorded.
+- **Evidence:** the [SCRUM notes](SCRUM/README.md) and the commit history.
 
 ### 2026-12-10 · Isa · T-15 coexistence (migrations 007, 008), pre-release corrections
 

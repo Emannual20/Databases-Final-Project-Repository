@@ -101,7 +101,6 @@ Details: [security](web-app/security.md)
 ## Open points
 
 - The final vibration limit is still recorded as a group decision. The limit in use is +30 %.
-- `report.md` and `demo-plan.md` are named in the plan but are not in the repository.
 
 ## AI consultation and review
 
@@ -112,10 +111,14 @@ The [AI log](../MachineX-schema/docs/ai-log.md) records these uses:
 | Sanjay | Claude: schema v3, loader, queries, first documents | Wrong row counts after an error, and the date used for the Q1 example |
 | Myo Min Lin | Codex: review of the loader | Rejected the advice to use only one machine |
 | Rayan | Claude Code: *skipped* column in the loader | No error recorded |
+| Jonathan | GPT6-Astra: Q1 analysis, indexing and testing | It suggested an index with the columns in the wrong order for Q1 |
+| Aron | Gemini: sensor statistics, alert limits and risk weights | Alarms too sensitive, and too many machines marked as high risk |
+| Jomarie | ChatGPT: database tests, monthly report check and translation | No error recorded |
+| Htet | Claude Code: summaries of tasks and progress | No error recorded |
 | Isa | Claude Code: alert systems | Conflicting rule IDs, old cached results and damaged text |
 | Sebastian | Claude Code: project documentation | Credit for the original interface, and the focus of the main README |
 
-The other members have no entry, and most of the web application is not covered.
+Most of the web application is not covered.
 
 ## Contributions and learning goals
 
