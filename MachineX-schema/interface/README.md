@@ -75,9 +75,6 @@ uv run python -m unittest tests.test_interface
 | [Slassi Rayan](../../docs/CONTRIBUTIONS.md#slassi-rayan) | Final plant and technician names ([`66c09a8`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/66c09a8)). Shares the interface role with Isa |
 | [Jonathan Behring](../../docs/CONTRIBUTIONS.md#jonathan-behring) | Indexes that make Q1 faster ([`06ded6d`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/06ded6d)). Responsible for the queries |
 | [Aron Grudaj](../../docs/CONTRIBUTIONS.md#aron-grudaj) | Database trigger that refuses illegal work-order changes ([`ea60662`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/ea60662)) |
-
-Sebastian built the original interface of the [web application](../../UI/README.md), which is separate from this one.
-
 ## More information
 
 - [Documentation index](../docs/interface/README.md): links to every topic, screenshot and test
