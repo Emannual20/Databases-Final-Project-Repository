@@ -114,7 +114,6 @@ All screenshots are in the [evidence folder](evidence).
 
 | Topic | Go to |
 | --- | --- |
-| Who built this interface | [Contributors](../../interface/README.md#contributors) |
 | Everyone's work in the project | [Contribution report](../../../docs/CONTRIBUTIONS.md) |
 | Problems we faced and solved | [Problems and solutions](TEST-REPORT.md#problems-and-solutions) |
 | Learning goals | [Interface](TEST-REPORT.md#learning-goals), [whole project](../../../docs/LEARNING-GOALS.md) |
