@@ -30,10 +30,4 @@ GitHub accounts: [@Emannual20](https://github.com/Emannual20), [@isa-babayev-iba
 
 ## Contribution log
 
-What each member built, tested, reviewed, debugged or presented. A teammate confirms each line. This is the evidence for the individual discussion at the fair. The [contribution report](../../docs/CONTRIBUTIONS.md) gives a fuller account.
-
-| Date | Member | Contribution | Confirmed by |
-| --- | --- | --- | --- |
-| before 30 Nov | Sanjay | Schema v2: 10 tables, CHECKs, composite foreign keys, 55 tests, schema documentation and ER diagram | Rayan |
-| 30 Nov | Sanjay | Repository restructured to the course layout; schema v3 for RICE & SHINE; ingestion pipeline, queries and docs drafted with an AI assistant (see [ai-log.md](ai-log.md), entry 2026-11-30) | Rayan |
-| 1 Dec | Myo Min Lin | Downloaded the Kaggle copy and verified it against the checksums; ran download.py and ingest.py on a Windows 11 laptop; laptop timing added to the ingestion baseline; raw CSVs removed from Git | Sanjay |
+What each member built, tested, reviewed, debugged or presented. A teammate confirms each line. This is the evidence for the individual discussion at the fair. [contribution report](../../docs/CONTRIBUTIONS.md)
