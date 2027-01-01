@@ -1,7 +1,5 @@
 # Course interface test report
 
-Tested by Isa Babayev on 5 December 2026 with Windows 11, Python 3.14.5, SQLite 3.50.4 and Datasette 0.65.6. The [testing guide](../../../docs/TESTING.md) has the current test numbers.
-
 ## Problems and solutions
 
 | Problem | Solution |
@@ -52,16 +50,6 @@ A separate calculation confirmed the Q1 values for machine 17: 3 errors and vibr
 ## Fresh clone
 
 On a new clone, `uv sync`, `ingest.py` and `serve.py --open` ran without extra steps. All 876,100 readings loaded and no rows were rejected.
-
-## AI consultation and review
-
-The [AI log](../ai-log.md) has no entry for this work. Claude Code was used to merge and shorten this report.
-
-## Contributions
-
-- [Isa Babayev](../../../docs/CONTRIBUTIONS.md#isa-babayev): interface, input checks, tests and screenshots
-- [Aron Grudaj](../../../docs/CONTRIBUTIONS.md#aron-grudaj): database triggers and their tests
-- [Sanjay Pachan Maheshwari](../../../docs/CONTRIBUTIONS.md#sanjay-pachan-maheshwari): first version of the schema, queries and start script
 
 ## Learning goals
 
