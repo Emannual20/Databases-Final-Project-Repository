@@ -1,6 +1,6 @@
 # MachineX ER diagram (schema v3, RICE & SHINE)
 
-Owner: Person 1 (Schema architect). Source of truth: [`schema.sql`](../schema.sql). Details: [`schema.md`](schema.md).
+Owner: Sanjay (Schema architect). Source of truth: [`schema.sql`](../schema.sql). Details: [`schema.md`](schema.md).
 
 GitHub draws the diagram below automatically. In VS Code, install the
 "Markdown Preview Mermaid Support" extension and press `Ctrl+Shift+V`, or paste the

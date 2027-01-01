@@ -1,6 +1,6 @@
 # Project charter: MachineX for RICE & SHINE
 
-Owner: Person 8 (Product Owner). Background and site details: [case-brief.md](case-brief.md). Story and pitch: [story.md](story.md).
+Owner: Rayan (Product Owner). Background and site details: [case-brief.md](case-brief.md). Story and pitch: [story.md](story.md).
 
 ## 1. Organisation and case
 

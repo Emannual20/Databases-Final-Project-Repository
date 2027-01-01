@@ -1,6 +1,6 @@
 # Data contract
 
-Owner: Person 3 (Data contract and generator). Enforced by: [`ingest.py`](../ingest.py) (validation and quarantine) and [`schema.sql`](../schema.sql) (CHECKs and foreign keys as the backstop).
+Owner: Htet (Data contract and generator). Enforced by: [`ingest.py`](../ingest.py) (validation and quarantine) and [`schema.sql`](../schema.sql) (CHECKs and foreign keys as the backstop).
 
 This page says what a valid source row looks like, where the data comes from, and how the 100 source machines become RICE & SHINE machines. A row that breaks the contract is never silently dropped: it goes to the `quarantine` table with the reason.
 

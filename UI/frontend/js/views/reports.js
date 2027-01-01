@@ -13,7 +13,7 @@ export async function render(root, { signal }) {
     <div class="page-head no-print"><div><div class="eyebrow">Reports · extended application</div><h1>Operational analytics report</h1>
       <p>A printable summary of the current selection. Use the button (or Ctrl+P) and choose “Save as PDF”.</p>
       <div class="notice warn" style="margin-top:8px"><strong>Not the official monthly report.</strong> The charter's monthly summary for
-        Katharina Brenner is produced from a Parquet export with DuckDB, never from the live database (backlog T-20, Person 6).
+        Katharina Brenner is produced from a Parquet export with DuckDB, never from the live database (backlog T-20, Jomarie).
         This page is an optional extension that reads the local SQLite copy directly; it does not fulfil T-20.</div></div>
       <div class="panel-tools"><button class="btn primary" id="rp-print">🖨 Print / save as PDF</button></div></div>
     <div class="tabs no-print"><button class="on" data-t="report">Operational analytics report</button><button data-t="api">API reference</button></div>

@@ -1,6 +1,6 @@
-# MachineX Evaluation & Benchmarks (P6)
+# MachineX Evaluation & Benchmarks
 
-**Owner:** Person 6 — Jomarie (Pod B: Proof)
+**Owner:** Jomarie (Pod B: Proof)
 
 ## Environment Metadata
 * **Laptop / Hardware:** MacBook Air (macOS)

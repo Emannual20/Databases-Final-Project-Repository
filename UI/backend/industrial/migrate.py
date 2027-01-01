@@ -779,7 +779,7 @@ def main(argv=None) -> int:
     ap.add_argument("--report", type=Path, help="write the migration report as JSON here")
     ap.add_argument("--v5", action="store_true", help="also migrate v4 -> v5 (approved names, corrected generator)")
     ap.add_argument("--v6", action="store_true",
-                    help="ONLY migrate v5 -> v6 (Person 5's work-order status trigger); nothing else runs")
+                    help="ONLY migrate v5 -> v6 (Aron's work-order status trigger); nothing else runs")
     ap.add_argument("--v7", action="store_true",
                     help="ONLY migrate v6 -> v7 (alert_rule.evaluation_mode, T-15 trigger respects it); nothing else runs")
     ap.add_argument("--v7-rollback", action="store_true", help="ONLY undo v7 (back to v6)")

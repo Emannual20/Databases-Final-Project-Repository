@@ -26,7 +26,7 @@ function parseHashQuery(raw) {
 }
 
 function head(active) {
-  return `<div class="page-head"><div><div class="eyebrow">Data layer · official group queries (queries.sql, Person 4)</div>
+  return `<div class="page-head"><div><div class="eyebrow">Data layer · official group queries (queries.sql, Jonathan)</div>
     <h1>Database analytics</h1>
     <nav class="tabs"><a href="#/database">Schema &amp; integrity</a><a href="#/database/queries" class="${active ? "on" : ""}">Official query forms</a></nav>
     <p>Every query of the group's <code>queries.sql</code> as a form. Fill in the fields and press <strong>Run query</strong>: no SQL

@@ -1,6 +1,6 @@
 # Story
 
-Owner: Person 8 (Product Owner and story). Full background: [case-brief.md](case-brief.md).
+Owner: Rayan (Product Owner and story). Full background: [case-brief.md](case-brief.md).
 
 ## The person
 

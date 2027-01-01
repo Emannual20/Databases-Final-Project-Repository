@@ -24,8 +24,8 @@ export async function render(root, { signal }) {
       work; drag a plan to move it. Every plan is checked for technician double-booking, machine conflicts, coverage,
       specialty and shift impact before it is saved.</p>
       <div class="notice warn" style="margin-top:8px"><strong>Plans are not work orders.</strong> The project's official workflow is the
-        <code>work_order</code> table (requested → planned → in_progress ↔ waiting_parts → done → closed; form T-18, Person 7;
-        transition trigger T-14, Person 5). This calendar stores <em>planning entries</em> in a separate table
+        <code>work_order</code> table (requested → planned → in_progress ↔ waiting_parts → done → closed; form T-18, Isa;
+        transition trigger T-14, Aron). This calendar stores <em>planning entries</em> in a separate table
         (<code>maintenance_plan</code>) and never reads or writes work orders. How plans should feed official work orders is a
         pending group decision.</div></div></div>
     <div class="grid g3">

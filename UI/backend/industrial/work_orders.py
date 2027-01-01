@@ -163,7 +163,7 @@ def _run(conn, fn):
     """fn(conn) in one transaction; any error rolls back. A database refusal
     becomes Rejected carrying SQLite's own message."""
     if not trigger_installed(conn):
-        raise Rejected("Work orders cannot be changed: the database does not have Person 5's status trigger "
+        raise Rejected("Work orders cannot be changed: the database does not have Aron's status trigger "
                        f"({STATUS_TRIGGER}). Apply migration 006 first: "
                        "python UI/backend/industrial/migrate.py --db <database> --v6")
     old = conn.isolation_level

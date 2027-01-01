@@ -1,6 +1,6 @@
 # MachineX database schema (v3)
 
-Owner: P1 (Schema architect)
+Owner: Sanjay (Schema architect)
 Source of truth: [`schema.sql`](../schema.sql) | Diagram: [`er-diagram.md`](er-diagram.md) | Tests: [`tests/test_schema.py`](../tests/test_schema.py) | Case: [`case-brief.md`](case-brief.md)
 
 ## 1. Purpose and scope
@@ -87,13 +87,13 @@ does **not** enforce foreign keys by default. `test_without_pragma_bad_data_gets
 | Reference | `component` | a component code (comp1..comp4) | seeded in `schema.sql` |
 | Reference | `technician` | a maintenance technician | `seed.sql` (fictional staff) |
 | Reference | `technician_assignment` | "this technician covers this plant" | `seed.sql` |
-| Reference | `alert_rule` | a configurable alert rule | seed data (Person 5) |
+| Reference | `alert_rule` | a configurable alert rule | seed data (Aron) |
 | Source history | `telemetry` | one hourly sensor reading | `ingest.py` (`PdM_telemetry.csv`) |
 | Source history | `error_event` | one logged error code | `ingest.py` (`PdM_errors.csv`) |
 | Source history | `failure_event` | one component failure | `ingest.py` (`PdM_failures.csv`) |
 | Source history | `maintenance_event` | one maintenance/replacement | `ingest.py` (`PdM_maint.csv`) |
-| Workflow | `alert` | one breach of a rule | alert logic (Person 5) |
-| Workflow | `work_order` | one maintenance job | application (Person 7) |
+| Workflow | `alert` | one breach of a rule | alert logic (Aron) |
+| Workflow | `work_order` | one maintenance job | application (Isa) |
 | Data quality | `quarantine` | one CSV row that failed validation, with the reason | `ingest.py` |
 
 ## 4. Table details
@@ -282,15 +282,15 @@ Unique: `(source_file, line_no)`, so re-loading a bad file does not quarantine i
 
 | Rule | Where it lives |
 |---|---|
-| Valid values (status lists, sensor ranges, date format, numeric types) | `CHECK` constraints in `schema.sql` (Person 1) |
-| No orphan records, same-machine consistency | Foreign keys incl. composite foreign keys (Person 1) |
-| A machine only in a plant that hosts its type | Composite foreign key `machine (model, plant_id)` to `plant_machine_type` (Person 1) |
-| At most one home plant per technician | Partial unique index `ux_technician_one_home_plant` (Person 1) |
+| Valid values (status lists, sensor ranges, date format, numeric types) | `CHECK` constraints in `schema.sql` (Sanjay) |
+| No orphan records, same-machine consistency | Foreign keys incl. composite foreign keys (Sanjay) |
+| A machine only in a plant that hosts its type | Composite foreign key `machine (model, plant_id)` to `plant_machine_type` (Sanjay) |
+| At most one home plant per technician | Partial unique index `ux_technician_one_home_plant` (Sanjay) |
 | Work orders only for technicians covering the machine's plant | Not enforced by the schema. Both interfaces check it on the server, using the same rule as Q7 |
-| No duplicate readings/events, one active alert per rule | `UNIQUE` constraints and one partial unique index (Person 1) |
-| **Legal status transitions** (e.g. `requested` straight to `closed` is illegal) | Trigger `trg_work_order_status_transitions` (Person 5). `CHECK` can see only the new row, not the old status, so it cannot enforce transitions. |
-| Creating alerts when a reading breaches a rule | Trigger `trg_telemetry_check_alert_rules` (Person 5). It is off during the first load |
-| Malformed CSV rows never reaching the database | Validation in `ingest.py` and the `quarantine` table (Persons 2 and 3). The CHECKs are the backstop: a row the contract misses but a CHECK rejects is quarantined too. |
+| No duplicate readings/events, one active alert per rule | `UNIQUE` constraints and one partial unique index (Sanjay) |
+| **Legal status transitions** (e.g. `requested` straight to `closed` is illegal) | Trigger `trg_work_order_status_transitions` (Aron). `CHECK` can see only the new row, not the old status, so it cannot enforce transitions. |
+| Creating alerts when a reading breaches a rule | Trigger `trg_telemetry_check_alert_rules` (Aron). It is off during the first load |
+| Malformed CSV rows never reaching the database | Validation in `ingest.py` and the `quarantine` table (Myo Min Lin and Htet). The CHECKs are the backstop: a row the contract misses but a CHECK rejects is quarantined too. |
 
 ## 6. Normalization
 
@@ -315,14 +315,14 @@ Unique: `(source_file, line_no)`, so re-loading a bad file does not quarantine i
 | `ON DELETE RESTRICT` everywhere | History cannot be orphaned or silently deleted | Deleting needs deliberate order |
 | Composite foreign keys with `machine_id` | Same-machine consistency enforced by the database | Extra unique index on `telemetry`, `alert`, `work_order` |
 | Partial unique index on active alerts | One active alert per rule, no duplicates on re-import | The web application's copy allows one per rule and alert system (migration 008) |
-| No extra indexes in `schema.sql` beyond those created by `UNIQUE` | The table design stays fixed; Person 4's query indexes live in `indexes.sql` and `ingest.py` creates them after the load | About 39.9 MB of extra storage, see the [evaluation](benchmarks/evaluation.md) |
+| No extra indexes in `schema.sql` beyond those created by `UNIQUE` | The table design stays fixed; Jonathan's query indexes live in `indexes.sql` and `ingest.py` creates them after the load | About 39.9 MB of extra storage, see the [evaluation](benchmarks/evaluation.md) |
 | Strict `>= 0` on sensors | Matches the data contract (negative = invalid) | Would reject legitimately negative sensors if that ever applied |
 
 ## 8. Scale and growth
 
 The delivered database holds all 100 machines from the source data, placed in the five plants:
 about 876,100 telemetry rows, 3,919 errors, 761 failures and 3,286 maintenance records (about
-100 MB). That is enough rows for a meaningful index benchmark (Person 4).
+100 MB). That is enough rows for a meaningful index benchmark (Jonathan).
 
 A sixth plant or a new machine type means inserting rows into `plant`, `machine_type` and
 `plant_machine_type`, not redesigning tables. Machines and their history follow the same way.
@@ -348,12 +348,12 @@ The questions that were open in the first version have been settled:
 
 One question remains: should a trigger also refuse a technician who does not cover the machine's plant?
 
-## 11. Questions you may be asked (Person 1)
+## 11. Questions you may be asked (Sanjay)
 
 1. **Which constraint would you add first, and what invalid record does it prevent?** The foreign key from `telemetry.machine_id` to `machine`. It prevents a reading for a machine that does not exist.
 2. **How does the schema know a machine is in the right plant?** The composite foreign key `(model, plant_id)` to `plant_machine_type`. A CNC machining centre in Frankfurt is rejected because Frankfurt does not machine parts.
 3. **How does the schema make re-loading safe?** `UNIQUE (machine_id, ts)` plus `ON CONFLICT DO NOTHING`.
-4. **Why are transitions not a `CHECK`?** `CHECK` sees only the new row. Transitions need the old and new status, so a trigger in `schema.sql` handles them (Person 5).
+4. **Why are transitions not a `CHECK`?** `CHECK` sees only the new row. Transitions need the old and new status, so a trigger in `schema.sql` handles them (Aron).
 5. **What is the SQLite foreign-key gotcha?** Enforcement is off per connection until `PRAGMA foreign_keys = ON`.
 6. **What is a composite foreign key, and why are there four?** It links on two columns at once, one of them `machine_id`. Each link then provably stays within one machine (or, for `machine`, within a plant that hosts its type). The four are listed in "The schema in plain words".
 7. **Why 17 tables for this project?** Five hold company facts that the case brief describes (plants, machine types, products, supply), five are reference tables, four hold the loaded history, two hold the workflow, and one keeps rejected rows. Each answers a question in the case: where is a machine, which plants does a stop hurt, who can take the job, what did we reject.

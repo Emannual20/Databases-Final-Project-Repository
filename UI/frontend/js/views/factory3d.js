@@ -49,7 +49,7 @@ export async function render(root, { signal }) {
       click a machine to select it everywhere in MachineX.</p></div>
       <div class="panel-tools">
         <select id="f-plant" class="btn small">${shared.plants.map((p) => `<option value="${p.plant_id}" ${p.plant_id === plantId ? "selected" : ""}>${p.plant_id} · ${esc(p.city)}</option>`).join("")}</select>
-        <div class="seg"><button data-c="rule" class="${page.colorBy === "rule" ? "on" : ""}" title="Story idea: green = no task, yellow = inspection, red = maintenance (pending Person 7)">Rule status</button><button data-c="risk" class="${page.colorBy === "risk" ? "on" : ""}" title="Proposed 4-band heuristic risk score (extension, not approved)">Risk score</button><button data-c="type" class="${page.colorBy === "type" ? "on" : ""}">Type</button>
+        <div class="seg"><button data-c="rule" class="${page.colorBy === "rule" ? "on" : ""}" title="Story idea: green = no task, yellow = inspection, red = maintenance (pending Isa)">Rule status</button><button data-c="risk" class="${page.colorBy === "risk" ? "on" : ""}" title="Proposed 4-band heuristic risk score (extension, not approved)">Risk score</button><button data-c="type" class="${page.colorBy === "type" ? "on" : ""}">Type</button>
           <button data-c="state" class="${page.colorBy === "state" ? "on" : ""}" ${sim ? "" : "disabled title='Simulation mode only'"}>Sim. state</button></div>
         <label class="toggle"><input type="checkbox" id="f-2d" ${page.force2d ? "checked" : ""}> 2D plan</label></div></div>
     ${sim ? `<div class="notice sim" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><strong>Playback of the report day</strong>
@@ -122,7 +122,7 @@ function legend(root, d, states) {
     [css("--critical"), "maintenance recommended (red)"], ["#9aa5b1", "not judged: missing data or under 7 days of history (grey)"]];
   else items = [[css("--good"), "● low"], [css("--warning"), "▲ moderate"], [css("--serious"), "◆ elevated"], [css("--critical"), "■ high risk"]];
   const what = {
-    rule: "Colour = rule-model task at 06:00 (story's green/yellow/red idea, pending Person 7's confirmation).",
+    rule: "Colour = rule-model task at 06:00 (story's green/yellow/red idea, pending Isa's confirmation).",
     risk: "Colour = proposed 4-band heuristic risk score (extension; not an approved requirement; not a probability).",
     type: "Colour = machine type (identity only, says nothing about condition).",
     state: "Colour = SIMULATED operating state at the playback hour (not the machine's real condition).",

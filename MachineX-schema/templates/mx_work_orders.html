@@ -10,7 +10,7 @@
 {% include "_mx_signin.html" %}
 {% if error %}<p class="message-error">{{ error }}</p>{% endif %}
 {% if not trigger %}
-<p class="message-warning">The status-transition trigger <code>trg_work_order_status_transitions</code> (Person 5, T-14) is not in this database, so illegal status changes would not be refused. Rebuild with <code>uv run python ingest.py --rebuild</code> from a branch that contains it.</p>
+<p class="message-warning">The status-transition trigger <code>trg_work_order_status_transitions</code> (Aron, T-14) is not in this database, so illegal status changes would not be refused. Rebuild with <code>uv run python ingest.py --rebuild</code> from a branch that contains it.</p>
 {% endif %}
 
 <p>
@@ -48,5 +48,5 @@
 <p class="message-info mx-empty"><strong>No work orders{% if status %} with status {{ status }}{% endif %}.</strong> {% if can_write %}Use <em>Create a work order</em> to add the first one.{% endif %}</p>
 {% endif %}
 
-<p class="mx-help">Statuses: requested → planned → in_progress (↔ waiting_parts) → done → closed. The database decides every change (trigger by Person 5). The same list is available as the query form <a href="{{ urls.database('machinex') }}/wo1_work_orders">WO1</a>.</p>
+<p class="mx-help">Statuses: requested → planned → in_progress (↔ waiting_parts) → done → closed. The database decides every change (trigger by Aron). The same list is available as the query form <a href="{{ urls.database('machinex') }}/wo1_work_orders">WO1</a>.</p>
 {% endblock %}

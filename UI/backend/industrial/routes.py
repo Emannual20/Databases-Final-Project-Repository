@@ -75,7 +75,7 @@ ROUTES = [
     ("GET", r"^/api/work-orders/form$", work_orders.api_form, False,
      "Create-form data: machines; for machine_id also the technicians allowed by Q7 and its alerts (machine_id)"),
     ("GET", r"^/api/work-orders/(\d+)$", work_orders.api_detail, False,
-     "One work order, the status changes Person 5's trigger allows and refuses, eligible technicians"),
+     "One work order, the status changes Aron's trigger allows and refuses, eligible technicians"),
     ("POST", r"^/api/work-orders$", work_orders.api_create, True,
      "ADMIN: create a work order in status requested (machine_id, title, description, request_source, alert_id, technician_id, requested_ts)"),
     ("POST", r"^/api/work-orders/(\d+)/status$", work_orders.api_change_status, True,

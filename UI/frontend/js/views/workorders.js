@@ -54,7 +54,7 @@ export async function render(root, { params, signal }) {
 // ---- list + create ---------------------------------------------------------
 async function renderList(root, signal) {
   root.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Official workflow · T-18 Person 7 · trigger T-14 Person 5</div><h1>Work orders</h1>
+    <div class="page-head"><div><div class="eyebrow">Official workflow · T-18 Isa · trigger T-14 Aron</div><h1>Work orders</h1>
       <p>Work to be done on a machine, with a status and a technician. A new work order starts as <em>requested</em> and moves
       requested → planned → in progress ↔ waiting for parts → done → closed. The database decides every move: illegal moves
       and incomplete rows are refused with the database's own message.</p>
@@ -77,7 +77,7 @@ async function loadList(root, signal) {
   try {
     const d = await getJSON(url("/api/work-orders", { status: page.status }), { signal });
     root.querySelector("#wo-trigger").innerHTML = d.trigger_installed ? "" : `<div class="notice warn"><strong>Status rule missing.</strong>
-      This database does not have Person 5's status trigger, so work orders cannot be created or changed here until migration 006 is applied.</div>`;
+      This database does not have Aron's status trigger, so work orders cannot be created or changed here until migration 006 is applied.</div>`;
     const f = root.querySelector("#wo-filter");
     const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
     f.innerHTML = `<option value="">All statuses (${total})</option>` + d.statuses.map((s) =>
@@ -171,7 +171,7 @@ async function renderDetail(root, id, signal, flash = "") {
       <section class="panel"><div class="panel-head"><h3>Details</h3></div><div class="panel-body">
         <table class="data"><tbody>${rowsHTML.map(([k, v]) => `<tr><th style="width:34%">${k}</th><td>${v}</td></tr>`).join("")}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><h3>Change status</h3></div><div class="panel-body">
-        ${!d.trigger_installed ? `<div class="notice warn">This database does not have Person 5's status trigger; status changes are disabled.</div>` : ""}
+        ${!d.trigger_installed ? `<div class="notice warn">This database does not have Aron's status trigger; status changes are disabled.</div>` : ""}
         ${final ? `<div class="notice ok">This work order is <strong>${esc(LABEL[w.status])}</strong>, the last status. The database refuses every further change.</div>` : ""}
         ${techNote}
         <form id="wo-s" class="form-grid" style="grid-template-columns:1fr" novalidate>
