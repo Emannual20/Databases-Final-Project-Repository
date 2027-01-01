@@ -104,19 +104,19 @@ In Datasette, work orders are under **Menu → Work orders**. The browser opened
 
 | Path | What it is | Owner |
 | --- | --- | --- |
-| [`schema.sql`](schema.sql) | Tables, constraints and the RICE & SHINE company facts (schema v3) | Person 1 |
-| [`seed.sql`](seed.sql) | Fictional maintenance staff and the plants they cover | Person 1 |
-| [`data/download.py`](data/download.py) | Downloads the five source CSVs and checks their checksums | Person 2 |
-| [`ingest.py`](ingest.py) | Validates and loads the CSVs; bad rows go to `quarantine` | Persons 2, 3 |
-| [`queries.sql`](queries.sql) | The named queries Q1–Q10 | Person 4 |
-| [`indexes.sql`](indexes.sql) | Query indexes for Q1, created by `ingest.py` after the load (not part of `schema.sql`) | Person 4 |
-| [`serve.py`](serve.py) | Datasette with every query as a form | Person 7 |
-| [`work_orders.sql`](work_orders.sql), [`plugins/`](plugins), [`interface/`](interface), [`templates/`](templates) | Work-order pages and clear messages for bad input ([guide](docs/interface/INTERFACE-GUIDE.md)) | Person 7 |
-| [`tests/`](tests) | Schema and pipeline tests, plus clean and dirty fixtures | Persons 1, 3 |
+| [`schema.sql`](schema.sql) | Tables, constraints and the RICE & SHINE company facts (schema v3) | Sanjay, Sebastian, Aron |
+| [`seed.sql`](seed.sql) | Fictional maintenance staff and the plants they cover | Sanjay, Sebastian, Aron |
+| [`data/download.py`](data/download.py) | Downloads the five source CSVs and checks their checksums | Myo Min Lin, Sanjay |
+| [`ingest.py`](ingest.py) | Validates and loads the CSVs; bad rows go to `quarantine` | Myo Min Lin, Sanjay, Htet |
+| [`queries.sql`](queries.sql) | The named queries Q1–Q10 | Jonathan |
+| [`indexes.sql`](indexes.sql) | Query indexes for Q1, created by `ingest.py` after the load (not part of `schema.sql`) | Jonathan |
+| [`serve.py`](serve.py) | Datasette with every query as a form | Isa, Rayan |
+| [`work_orders.sql`](work_orders.sql), [`plugins/`](plugins), [`interface/`](interface), [`templates/`](templates) | Work-order pages and clear messages for bad input ([guide](docs/interface/INTERFACE-GUIDE.md)) | Isa, Rayan |
+| [`tests/`](tests) | Schema and pipeline tests, plus clean and dirty fixtures | Sanjay, Sebastian, Htet, Myo Min Lin, Jomarie |
 | [`docs/`](docs) | Story, case brief, charter, schema, data contract, plan, team, AI log, benchmarks | everyone |
 | `data/raw/`, `*.db` | Downloaded data and built databases. **Not in Git**; the scripts rebuild them | |
 
-The [team page](docs/team.md) explains the person numbers.
+The [team page](docs/team.md) lists everyone's role.
 
 To see how faulty data is handled, load the test files into a separate database:
 
