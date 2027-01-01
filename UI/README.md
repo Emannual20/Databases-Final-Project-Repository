@@ -1,8 +1,8 @@
 # MachineX web application
 
-This folder contains the full MachineX web application: the factory map, 3D factory, sensor analytics, alerts, work orders and sign-in. Sebastian built the original interface, Rayan the predictive maintenance calculation, and Isa extended the application.
+This folder contains the full MachineX web application: the factory map, 3D factory, sensor analytics, alerts, work orders and sign-in. Built in collaboration with Isa, Rayan and Sebastian.
 
-The official course interface is separate. It runs on Datasette from [`MachineX-schema/`](../MachineX-schema/README.md), and its input checks and work-order pages are in `MachineX-schema/interface/`. The web application uses some of those files, so both folders are needed.
+It runs on Datasette from [`MachineX-schema/`](../MachineX-schema/README.md), and its input checks and work-order pages are in `MachineX-schema/interface/`.
 
 ## Run it
 
