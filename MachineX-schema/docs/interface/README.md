@@ -117,4 +117,4 @@ All screenshots are in the [evidence folder](evidence).
 | Everyone's work in the project | [Contribution report](../../../docs/CONTRIBUTIONS.md) |
 | Problems we faced and solved | [Problems and solutions](TEST-REPORT.md#problems-and-solutions) |
 | Learning goals | [Interface](TEST-REPORT.md#learning-goals), [whole project](../../../docs/LEARNING-GOALS.md) |
-| Use of AI | [For this interface](TEST-REPORT.md#ai-consultation-and-review), [AI log](../ai-log.md) |
+| Use of AI | [AI log](../ai-log.md) |
