@@ -53,7 +53,7 @@ MachineX helps a maintenance team decide which machine to visit first. It uses a
 
 | Member | Main area | GitHub | Portfolio | Report |
 | --- | --- | --- | --- | --- |
-| Sanjay Pachan Maheshwari | Schema, ingestion, integration | [yajnas-crypto](https://github.com/yajnas-crypto) | [Portfolio](https://github.com/yajnas-crypto/databases_portfolio_sanjay) | [Contributions](docs/CONTRIBUTIONS.md#sanjay-pachan-maheshwari) |
+| Sanjay Pachan Maheshwari | Schema, ingestion, integration | [yajnas-crpto](https://github.com/yajnas-crpto) | [Portfolio](https://github.com/yajnas-crpto/databases_portfolio_sanjay) | [Contributions](docs/CONTRIBUTIONS.md#sanjay-pachan-maheshwari) |
 | Sebastian Soon | Original interface, process, documentation | [Emannual20](https://github.com/Emannual20) | [Portfolio](https://github.com/Emannual20/databases-portfolio) | [Contributions](docs/CONTRIBUTIONS.md#sebastian-soon) |
 | Myo Min Lin | Ingestion, data verification | [mmlin801597](https://github.com/mmlin801597) | [Portfolio](https://github.com/mmlin801597/databases-portfolio) | [Contributions](docs/CONTRIBUTIONS.md#myo-min-lin) |
 | Htet Naing | Data contract, fixtures, meeting records | [htetnaing28](https://github.com/htetnaing28) | [Portfolio](https://github.com/htetnaing28/database-htetportfolilo) | [Contributions](docs/CONTRIBUTIONS.md#htet-naing) |
