@@ -65,16 +65,6 @@ The web application also uses `validation.py`, `serve.py` and `work_orders.sql`.
 ```powershell
 uv run python -m unittest tests.test_interface
 ```
-
-## Contributors
-
-| Member | Contribution |
-| --- | --- |
-| [Isa Babayev](../../docs/CONTRIBUTIONS.md#isa-babayev) | Input checks, work-order pages, Datasette plugin, templates, tests and documentation ([`31c645e`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/31c645e), [`ff49f6c`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/ff49f6c)) |
-| [Sanjay Pachan Maheshwari](../../docs/CONTRIBUTIONS.md#sanjay-pachan-maheshwari) | First version of `serve.py` and `queries.sql`, with an AI assistant ([`f2a3373`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/f2a3373), [`0b5c5e7`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/0b5c5e7)) |
-| [Slassi Rayan](../../docs/CONTRIBUTIONS.md#slassi-rayan) | Final plant and technician names ([`66c09a8`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/66c09a8)). Shares the interface role with Isa |
-| [Jonathan Behring](../../docs/CONTRIBUTIONS.md#jonathan-behring) | Indexes that make Q1 faster ([`06ded6d`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/06ded6d)). Responsible for the queries |
-| [Aron Grudaj](../../docs/CONTRIBUTIONS.md#aron-grudaj) | Database trigger that refuses illegal work-order changes ([`ea60662`](https://github.com/Emannual20/Databases-Final-Project-Repository/commit/ea60662)) |
 ## More information
 
 - [Documentation index](../docs/interface/README.md): links to every topic, screenshot and test
